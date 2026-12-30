@@ -33,6 +33,9 @@
   .shieldhit{animation:shit .25s ease-out}
   @keyframes shit{0%{filter:brightness(2.1)}100%{filter:brightness(1)}}
   .reduce .ripple,.reduce .spark{display:none}
+  html,body{touch-action:manipulation}
+  .flagzone,.city{-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+  .tapbtn,.stage,.city button{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
   .holder{font-size:20px;font-weight:700;margin-top:6px}
   .slogan{color:var(--gold);font-size:16px;min-height:22px}
   .shieldbar{height:14px;background:#0d0a07;border-radius:7px;overflow:hidden;margin:10px 6px}
@@ -281,7 +284,7 @@ function render(){
   else $('dangerbar').style.display='none';
   $('cities').innerHTML=S.cities.map((c,i)=>{const wd=WONDERS[i];const glow=prevHolders[i]!==undefined&&prevHolders[i]!==c.holder;prevHolders[i]=c.holder;
     return '<div class="city'+(glow?' glow':'')+'" style="background:linear-gradient(170deg,'+wd.bg+','+'#221b14 78%)"><div class="wonder">'+wd.svg+'</div><div class="wname">'+wd.name+'</div><b>'+c.name+'</b> <span class="cityflag">🚩</span><br><span style="color:'+fcolor(c.holder)+'">'+(c.holder?fname(c.holder):'無主')+'</span><div class="shieldbar"><div style="width:'+c.shield+'%"></div></div><button data-city="'+i+'">'+(c.holder===myFaction?'守城':'攻城')+'</button></div>';}).join('');
-  document.querySelectorAll('[data-city]').forEach(b=>b.onclick=(e)=>{tapFx(b.closest('.city'),e,b);send({type:'click',target:'city:'+b.dataset.city});});
+  document.querySelectorAll('[data-city]').forEach(b=>b.onpointerdown=(e)=>{ e.preventDefault(); tapFx(b.closest('.city'),e,b); send({type:'click',target:'city:'+b.dataset.city}); });
   $('holdBoard').innerHTML=(w.hold.length?w.hold:[]).map(h=>'<li><span style="color:'+fcolor(h.faction)+'">●</span> '+fname(h.faction)+' — '+fmt(h.sec)+'</li>').join('')||'<li>尚無</li>';
   $('heroes').innerHTML=S.heroes.map(h=>'<li>'+(h.title?h.title+' ':'')+'<b>'+escapeHtml(h.name)+'</b>（<span style="color:'+fcolor(h.faction)+'">'+fname(h.faction)+'</span>）'+h.clicks+' 點</li>').join('')||'<li>尚無</li>';
   $('events').innerHTML=S.events.map(e=>'<li>'+escapeHtml(e.text)+'</li>').join('')||'<li>尚無戰況</li>';
@@ -325,7 +328,10 @@ function tapFx(zone, ev, anchor){ blip(); if(navigator.vibrate)try{navigator.vib
   zone.classList.remove('zoneflash'); void zone.offsetWidth; zone.classList.add('zoneflash');
   const sb=zone.querySelector('.shieldbar'); if(sb){ sb.classList.remove('shieldhit'); void sb.offsetWidth; sb.classList.add('shieldhit'); }
   if(zone.id==='worldzone'){ const fl=$('wbanner'); fl.style.transform='translateX(-50%) scale(1.13)'; setTimeout(()=>fl.style.transform='',130); } }
-$('tapWorld').onclick=(e)=>{tapFx($('worldzone'),e);send({type:'click',target:'world'});};
+document.addEventListener('gesturestart',e=>e.preventDefault());
+let lastTouchEnd=0;
+document.addEventListener('touchend',e=>{ if(e.target.closest&&e.target.closest('#worldzone,.city')){ const n=Date.now(); if(n-lastTouchEnd<=350)e.preventDefault(); lastTouchEnd=n; } },{passive:false});
+$('tapWorld').onpointerdown=(e)=>{ e.preventDefault(); tapFx($('worldzone'),e); send({type:'click',target:'world'}); };
 $('soundBtn').textContent=soundOn?'🔊 音效':'🔇 靜音';
 $('soundBtn').onclick=()=>{ soundOn=!soundOn; try{localStorage.setItem('kf_snd',soundOn?'1':'0');}catch(e){} $('soundBtn').textContent=soundOn?'🔊 音效':'🔇 靜音'; if(soundOn)blip(); };
 $('sloganBtn').onclick=()=>send({type:'slogan',idx:+$('sloganSel').value});
