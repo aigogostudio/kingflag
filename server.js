@@ -268,6 +268,15 @@ wss.on('connection', async (ws, req) => {
     const cc = await lookupCountry(clientIp).catch(() => null);
     faction = cc ? factionByRegion(cc) : balancedFaction();
   }
+  // Overload guard (all paths): a launch audience concentrated in one country
+  // would all land in one faction and have nobody to fight. If the assigned
+  // faction is already crowded (> average + 1 online), rebalance to smallest.
+  {
+    const counts = {}; FACTIONS.forEach((f) => { counts[f.id] = 0; });
+    for (const pl of state.players.values()) counts[pl.faction] = (counts[pl.faction] || 0) + 1;
+    const avg = state.players.size / FACTIONS.length;
+    if (counts[faction] > avg + 1) faction = balancedFaction();
+  }
   const p = { id: Math.random().toString(36).slice(2, 10), faction: faction, clicks: 0, lastClicks: [], boosts: {}, spent: 0, paused: false,
               displayId: '無名俠客', title: null, lastChatAt: 0, mutedUntil: 0, lastIdChange: 0, changedOnce: false };
   state.players.set(ws, p);
