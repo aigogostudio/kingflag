@@ -68,6 +68,28 @@ function factionByRegion(region) {
   for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
   return FACTIONS[h % FACTIONS.length].id;
 }
+// Fallback when no geolocation is available: assign to the currently smallest
+// faction so a live game never collapses into one faction (found pre-launch:
+// Render sends no country header, so everyone defaulted to one faction).
+function balancedFaction() {
+  const counts = {}; FACTIONS.forEach((f) => { counts[f.id] = 0; });
+  for (const p of state.players.values()) counts[p.faction] = (counts[p.faction] || 0) + 1;
+  return FACTIONS.map((f) => f.id).sort((a, b) => counts[a] - counts[b])[0];
+}
+const geoCache = new Map();
+function lookupCountry(ip) {
+  if (!ip || ip === '127.0.0.1' || ip.startsWith('::')) return Promise.resolve(null);
+  if (geoCache.has(ip)) return Promise.resolve(geoCache.get(ip));
+  return new Promise((resolve) => {
+    const req = http.get(`http://ip-api.com/json/${encodeURIComponent(ip)}?fields=status,countryCode`, { timeout: 1500 }, (res) => {
+      let body = ''; res.on('data', (d) => { body += d; });
+      res.on('end', () => { let cc = null; try { const j = JSON.parse(body); if (j.status === 'success') cc = String(j.countryCode || '').toLowerCase(); } catch {}
+        geoCache.set(ip, cc); resolve(cc); });
+    });
+    req.on('error', () => resolve(null));
+    req.on('timeout', () => { req.destroy(); resolve(null); });
+  });
+}
 function factionName(id) { const f = FACTIONS.find((x) => x.id === id); return f ? f.name : '無主'; }
 function pushEvent(text) { state.events.unshift({ text, at: Date.now(), seq: ++state.seq }); state.events = state.events.slice(0, 20); }
 function accrueHold(flag, now) { if (flag.holder) flag.holdMs[flag.holder] = (flag.holdMs[flag.holder] || 0) + (now - flag.since); flag.since = now; }
@@ -237,9 +259,16 @@ const server = http.createServer((req, res) => {
   fs.createReadStream(fp).pipe(res);
 });
 const wss = new WebSocketServer({ server });
-wss.on('connection', (ws, req) => {
-  const region = (req.headers['cf-ipcountry'] || req.headers['x-region'] || 'tw').toString().toLowerCase();
-  const p = { id: Math.random().toString(36).slice(2, 10), faction: factionByRegion(region), clicks: 0, lastClicks: [], boosts: {}, spent: 0, paused: false,
+wss.on('connection', async (ws, req) => {
+  const headerRegion = (req.headers['cf-ipcountry'] || req.headers['x-region'] || '').toString().toLowerCase();
+  const clientIp = (req.headers['x-forwarded-for'] || '').toString().split(',')[0].trim() || (req.socket && req.socket.remoteAddress) || '';
+  let faction;
+  if (headerRegion) faction = factionByRegion(headerRegion);
+  else {
+    const cc = await lookupCountry(clientIp).catch(() => null);
+    faction = cc ? factionByRegion(cc) : balancedFaction();
+  }
+  const p = { id: Math.random().toString(36).slice(2, 10), faction: faction, clicks: 0, lastClicks: [], boosts: {}, spent: 0, paused: false,
               displayId: '無名俠客', title: null, lastChatAt: 0, mutedUntil: 0, lastIdChange: 0, changedOnce: false };
   state.players.set(ws, p);
   ws.send(JSON.stringify(snapshot(p)));
