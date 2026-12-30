@@ -1,0 +1,1 @@
+{"dependencies":{"ws":"^8.18.0"},"description":"大王旗 KING OF THE HILL — free-first web click-competition game (MVP)","main":"server.js","name":"kingflag-mvp","private":true,"scripts":{"start":"node server.js","test":"node test-client.js"},"version":"0.1.0"}
