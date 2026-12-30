@@ -19,8 +19,20 @@
   .flag.shake{animation:wave 1.6s ease-in-out infinite,shake .18s linear}
   @keyframes shake{0%{margin-left:0}25%{margin-left:-4px}75%{margin-left:4px}100%{margin-left:0}}
   .reduce .flag{animation:none}
-  .floater{position:absolute;font-weight:800;color:var(--gold);font-size:20px;pointer-events:none;animation:floatUp .8s ease-out forwards;text-shadow:0 1px 3px #000}
-  @keyframes floatUp{from{opacity:1;transform:translateY(0)}to{opacity:0;transform:translateY(-64px)}}
+  .floater{position:absolute;font-weight:900;color:var(--gold);font-size:34px;pointer-events:none;animation:floatUp .7s ease-out forwards;text-shadow:0 0 10px rgba(245,184,61,.8),0 2px 0 #6e5212,0 3px 6px #000;z-index:30;transform:translate(-50%,-50%)}
+  @keyframes floatUp{0%{opacity:0;transform:translate(-50%,-50%) scale(.4)}18%{opacity:1;transform:translate(-50%,-70%) scale(1.35)}100%{opacity:0;transform:translate(-50%,-190%) scale(1)}}
+  .ripple{position:absolute;border:3px solid var(--gold);border-radius:50%;pointer-events:none;animation:rip .45s ease-out forwards;z-index:29;transform:translate(-50%,-50%)}
+  @keyframes rip{from{width:10px;height:10px;opacity:.95}to{width:130px;height:130px;opacity:0}}
+  .spark{position:absolute;width:7px;height:7px;border-radius:50%;background:var(--gold);pointer-events:none;z-index:30;box-shadow:0 0 8px var(--gold)}
+  #combo{position:fixed;top:64px;right:14px;font-size:26px;font-weight:900;color:#ffdf7e;text-shadow:0 0 12px rgba(245,184,61,.9),0 2px 4px #000;opacity:0;transition:opacity .25s;z-index:65;pointer-events:none}
+  .city{position:relative;overflow:hidden}
+  #combo.pop{animation:cpop .18s ease-out}
+  @keyframes cpop{0%{transform:scale(1.45)}100%{transform:scale(1)}}
+  .zoneflash{animation:zflash .22s ease-out}
+  @keyframes zflash{0%{box-shadow:0 0 0 3px var(--gold),0 0 34px rgba(245,184,61,.75) inset}100%{box-shadow:none}}
+  .shieldhit{animation:shit .25s ease-out}
+  @keyframes shit{0%{filter:brightness(2.1)}100%{filter:brightness(1)}}
+  .reduce .ripple,.reduce .spark{display:none}
   .holder{font-size:20px;font-weight:700;margin-top:6px}
   .slogan{color:var(--gold);font-size:16px;min-height:22px}
   .shieldbar{height:14px;background:#0d0a07;border-radius:7px;overflow:hidden;margin:10px 6px}
@@ -100,6 +112,7 @@
     <button class="mini" id="invBtn">📣 邀請助攻</button>
     <button class="mini" id="howBtn">❓ <span data-i="howto">怎麼玩</span></button>
     <label style="font-size:12px;color:var(--muted)"><input type="checkbox" id="ecoChk"> <span data-i="eco">省電模式</span></label>
+    <button class="mini" id="soundBtn">🔊 音效</button>
   </div>
 </header>
 
@@ -107,6 +120,7 @@
 <div id="dangerbar"></div>
 
 <section class="flagzone" id="worldzone">
+  <div id="combo"></div>
   <div class="stage">
     <div class="halo"></div>
     <div class="pillar" id="pillar"></div>
@@ -267,7 +281,7 @@ function render(){
   else $('dangerbar').style.display='none';
   $('cities').innerHTML=S.cities.map((c,i)=>{const wd=WONDERS[i];const glow=prevHolders[i]!==undefined&&prevHolders[i]!==c.holder;prevHolders[i]=c.holder;
     return '<div class="city'+(glow?' glow':'')+'" style="background:linear-gradient(170deg,'+wd.bg+','+'#221b14 78%)"><div class="wonder">'+wd.svg+'</div><div class="wname">'+wd.name+'</div><b>'+c.name+'</b> <span class="cityflag">🚩</span><br><span style="color:'+fcolor(c.holder)+'">'+(c.holder?fname(c.holder):'無主')+'</span><div class="shieldbar"><div style="width:'+c.shield+'%"></div></div><button data-city="'+i+'">'+(c.holder===myFaction?'守城':'攻城')+'</button></div>';}).join('');
-  document.querySelectorAll('[data-city]').forEach(b=>b.onclick=()=>{tapFx($('worldzone'));send({type:'click',target:'city:'+b.dataset.city});});
+  document.querySelectorAll('[data-city]').forEach(b=>b.onclick=(e)=>{tapFx(b.closest('.city'),e,b);send({type:'click',target:'city:'+b.dataset.city});});
   $('holdBoard').innerHTML=(w.hold.length?w.hold:[]).map(h=>'<li><span style="color:'+fcolor(h.faction)+'">●</span> '+fname(h.faction)+' — '+fmt(h.sec)+'</li>').join('')||'<li>尚無</li>';
   $('heroes').innerHTML=S.heroes.map(h=>'<li>'+(h.title?h.title+' ':'')+'<b>'+escapeHtml(h.name)+'</b>（<span style="color:'+fcolor(h.faction)+'">'+fname(h.faction)+'</span>）'+h.clicks+' 點</li>').join('')||'<li>尚無</li>';
   $('events').innerHTML=S.events.map(e=>'<li>'+escapeHtml(e.text)+'</li>').join('')||'<li>尚無戰況</li>';
@@ -287,13 +301,33 @@ function render(){
 }
 function awardBadgeSilent(b){ const list=badges(); if(!list.includes(b)){ list.push(b); try{localStorage.setItem('kf_badges',JSON.stringify(list));}catch(e){} } }
 function escapeHtml(s){return String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
-let fxCount=0;
-function tapFx(zone){ if(document.body.classList.contains('reduce'))return; if(fxCount>8)return; fxCount++;
-  const f=document.createElement('div'); f.className='floater'; f.textContent='+1';
-  f.style.left=(30+Math.random()*40)+'%'; f.style.top='30%'; zone.appendChild(f);
-  const fl=$('wbanner'); fl.style.transform='translateX(-50%) scale(1.05)'; setTimeout(()=>fl.style.transform='',120);
-  setTimeout(()=>{f.remove();fxCount--;},820); }
-$('tapWorld').onclick=()=>{tapFx($('worldzone'));send({type:'click',target:'world'});};
+let fxCount=0, combo=0, comboTimer=null, AC=null, soundOn=true;
+try{ soundOn=localStorage.getItem('kf_snd')!=='0'; }catch(e){}
+function blip(){ if(!soundOn)return; try{ AC=AC||new (window.AudioContext||window.webkitAudioContext)(); if(AC.state==='suspended')AC.resume();
+  const o=AC.createOscillator(),g=AC.createGain(),t=AC.currentTime; o.type='triangle';
+  o.frequency.setValueAtTime(860+Math.random()*180,t); o.frequency.exponentialRampToValueAtTime(300,t+.06);
+  g.gain.setValueAtTime(.12,t); g.gain.exponentialRampToValueAtTime(.001,t+.07);
+  o.connect(g); g.connect(AC.destination); o.start(t); o.stop(t+.08); }catch(e){} }
+function bumpCombo(){ combo++; const c=$('combo'); if(combo>=2){ c.textContent='🔥 連擊 x'+combo; c.style.opacity='1'; c.classList.remove('pop'); void c.offsetWidth; c.classList.add('pop'); }
+  clearTimeout(comboTimer); comboTimer=setTimeout(()=>{combo=0; c.style.opacity='0';},1300); }
+function tapFx(zone, ev, anchor){ blip(); if(navigator.vibrate)try{navigator.vibrate(10);}catch(e){} bumpCombo();
+  const reduce=document.body.classList.contains('reduce');
+  const zr=zone.getBoundingClientRect(); let x=zr.width/2, y=zr.height*0.35;
+  if(ev&&ev.clientX){ x=ev.clientX-zr.left; y=ev.clientY-zr.top; }
+  else if(anchor){ const ar=anchor.getBoundingClientRect(); x=ar.left-zr.left+ar.width/2; y=ar.top-zr.top+ar.height/2; }
+  if(fxCount<10){ fxCount++; const f=document.createElement('div'); f.className='floater'; f.textContent='+1';
+    f.style.left=x+'px'; f.style.top=y+'px'; zone.appendChild(f); setTimeout(()=>{f.remove();fxCount--;},720); }
+  if(!reduce){ const r=document.createElement('div'); r.className='ripple'; r.style.left=x+'px'; r.style.top=y+'px'; zone.appendChild(r); setTimeout(()=>r.remove(),470);
+    for(let i=0;i<5;i++){ const s=document.createElement('div'); s.className='spark'; s.style.left=x+'px'; s.style.top=y+'px'; zone.appendChild(s);
+      const a=Math.random()*Math.PI*2, d=26+Math.random()*32;
+      s.animate([{transform:'translate(-50%,-50%)',opacity:1},{transform:'translate('+(Math.cos(a)*d-3)+'px,'+(Math.sin(a)*d-3)+'px)',opacity:0}],{duration:380,easing:'ease-out'});
+      setTimeout(()=>s.remove(),400); } }
+  zone.classList.remove('zoneflash'); void zone.offsetWidth; zone.classList.add('zoneflash');
+  const sb=zone.querySelector('.shieldbar'); if(sb){ sb.classList.remove('shieldhit'); void sb.offsetWidth; sb.classList.add('shieldhit'); }
+  if(zone.id==='worldzone'){ const fl=$('wbanner'); fl.style.transform='translateX(-50%) scale(1.13)'; setTimeout(()=>fl.style.transform='',130); } }
+$('tapWorld').onclick=(e)=>{tapFx($('worldzone'),e);send({type:'click',target:'world'});};
+$('soundBtn').textContent=soundOn?'🔊 音效':'🔇 靜音';
+$('soundBtn').onclick=()=>{ soundOn=!soundOn; try{localStorage.setItem('kf_snd',soundOn?'1':'0');}catch(e){} $('soundBtn').textContent=soundOn?'🔊 音效':'🔇 靜音'; if(soundOn)blip(); };
 $('sloganBtn').onclick=()=>send({type:'slogan',idx:+$('sloganSel').value});
 $('customBtn').onclick=()=>{const t=$('customSlogan').value.trim(); if(t){send({type:'customSlogan',text:t}); $('customSlogan').value='';}};
 $('reportSloganBtn').onclick=()=>send({type:'reportSlogan'});
