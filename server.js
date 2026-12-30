@@ -81,7 +81,7 @@ const assists = {}; // inviterKey -> {name, faction, count} (resets on server re
 // mid-game (Lin's ruling, 2026-12-30: once you are in, your faction is fixed).
 const sessions = new Map(); // token -> {faction, displayId, clicks, switched, tag, lastSeen}
 const SESSION_TTL = 24 * 3600 * 1000;
-function saveSession(p) { if (p.token) sessions.set(p.token, { faction: p.faction, displayId: p.displayId, clicks: p.clicks, switched: !!p.switched, tag: p.tag, lastSeen: Date.now() }); }
+function saveSession(p) { if (p.token) sessions.set(p.token, { faction: p.faction, displayId: p.displayId, clicks: p.clicks, switched: !!p.switched, tag: p.tag, ip: p.ip || '', spent: p.spent || 0, boosts: { personal: p.boosts && p.boosts.personal ? { mult: p.boosts.personal.mult, until: p.boosts.personal.until } : null, autoGuard: p.boosts && p.boosts.autoGuard ? { until: p.boosts.autoGuard.until } : null }, lastSeen: Date.now() }); }
 const HOMETOWNS = ['台北','新北','基隆','桃園','新竹','苗栗','台中','彰化','南投','雲林','嘉義','台南','高雄','屏東','宜蘭','花蓮','台東','澎湖','金門','馬祖','Tokyo','Osaka','Seoul','Busan','Bangkok','Singapore','Hong Kong','New York','Los Angeles','London','Paris','Berlin','Madrid','Sydney','Toronto','北京','上海','广州','深圳','香港','澳门'];
 let midSeq = 0;
 
@@ -243,10 +243,18 @@ function handlePurchase(p, productId, txnId) {
   return { ok: false, reason: 'checkout_required' };
 }
 const pendingBoosts = new Map(); // token -> [{productId, txnId, at}] bought while offline
+// Paid boosts are ALSO bound to the buyer's IP (Lin's ruling 2026-12-30): if the
+// player returns with a fresh browser token but the same IP, the still-active
+// paid boost is re-attached with its remaining time.
+const ipBoosts = new Map(); // ip -> { personal, autoGuard, spent }
+function recordIpBoost(ip, p) {
+  if (!ip) return;
+  ipBoosts.set(ip, { personal: p.boosts.personal ? { mult: p.boosts.personal.mult, until: p.boosts.personal.until } : null, autoGuard: p.boosts.autoGuard ? { until: p.boosts.autoGuard.until } : null, spent: p.spent || 0 });
+}
 function grantPurchase(token, productId, txnId) {
   if (seenTxns.has(txnId)) return 'duplicate';
   for (const pl of state.players.values()) {
-    if (pl.token && pl.token === token) { const r = applyBoost(pl, productId, txnId); if (r.ok) broadcast(); return r.ok ? 'applied' : r.reason; }
+    if (pl.token && pl.token === token) { const r = applyBoost(pl, productId, txnId); if (r.ok) { saveSession(pl); recordIpBoost(pl.ip, pl); broadcast(); } return r.ok ? 'applied' : r.reason; }
   }
   const list = pendingBoosts.get(token) || [];
   list.push({ productId, txnId, at: Date.now() });
@@ -356,9 +364,9 @@ wss.on('connection', async (ws, req) => {
     const avg = state.players.size / FACTIONS.length;
     if (counts[faction] > avg + 1) faction = balancedFaction();
   }
-  const p = { id: Math.random().toString(36).slice(2, 10), faction: faction, clicks: restored ? restored.clicks : 0, lastClicks: [], boosts: {}, spent: 0, paused: false,
+  const p = { id: Math.random().toString(36).slice(2, 10), faction: faction, clicks: restored ? restored.clicks : 0, lastClicks: [], boosts: restored && restored.boosts ? restored.boosts : {}, spent: restored ? (restored.spent || 0) : 0, paused: false,
               displayId: restored ? restored.displayId : '無名俠客', title: null, lastChatAt: 0, mutedUntil: 0, lastIdChange: 0, changedOnce: false,
-              switched: restored ? !!restored.switched : false, token: token, restored: !!restored,
+              switched: restored ? !!restored.switched : false, token: token, ip: clientIp, restored: !!restored,
               geo: geo, tag: restored && restored.tag ? restored.tag : geoTag(geo) };
   saveSession(p);
   // Apply any boost this player bought while offline (remaining time only).
@@ -375,6 +383,22 @@ wss.on('connection', async (ws, req) => {
       if (prod.autoGuard && guardRemain > 5000) p.boosts.autoGuard = { until: Date.now() + guardRemain };
       p.spent += prod.priceUSD;
     }
+    saveSession(p);
+  }
+  // IP binding: a paid boost bought from this IP follows the IP. If this
+  // connection (new token / new browser) has no active boost but the IP
+  // record has one still running, re-attach it with remaining time.
+  if (clientIp && ipBoosts.has(clientIp)) {
+    const rec = ipBoosts.get(clientIp); const now = Date.now();
+    const myPersonalUntil = p.boosts.personal ? p.boosts.personal.until : 0;
+    if (rec.personal && rec.personal.until > now + 5000 && rec.personal.until > myPersonalUntil) {
+      p.boosts.personal = { mult: rec.personal.mult, until: rec.personal.until };
+      p.spent = Math.max(p.spent || 0, rec.spent || 0);
+    }
+    if (rec.autoGuard && rec.autoGuard.until > now + 5000 && !(p.boosts.autoGuard && p.boosts.autoGuard.until >= rec.autoGuard.until)) {
+      p.boosts.autoGuard = { until: rec.autoGuard.until };
+    }
+    saveSession(p);
   }
   state.players.set(ws, p);
   ws.send(JSON.stringify(snapshot(p)));
@@ -469,6 +493,6 @@ wss.on('connection', async (ws, req) => {
       broadcast();
     }
   });
-  ws.on('close', () => { saveSession(p); state.players.delete(ws); });
+  ws.on('close', () => { saveSession(p); if (p.boosts && (p.boosts.personal || p.boosts.autoGuard)) recordIpBoost(p.ip, p); state.players.delete(ws); });
 });
 server.listen(PORT, () => console.log(`KingFlag v1.1 on :${PORT} paid=${PAID_ENABLED}`));
