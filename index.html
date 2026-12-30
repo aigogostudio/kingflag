@@ -91,11 +91,13 @@
 <header>
   <h1>🏴 <span data-i="title">大王旗 KING OF THE HILL</span></h1>
   <div class="sub"><span data-i="structure">6 個陣營 → 搶 6 面城市旗 → 奪 1 面世界王旗</span>｜<span data-i="online">在線</span> <span id="online">-</span> <span data-i="people">人</span>
-    ｜<select id="langSel"><option value="zh-TW">繁體中文</option><option value="zh-CN">简体中文</option><option value="en">English</option><option value="ja">日本語</option></select></div>
+    ｜<select id="langSel"><option value="zh-TW">繁體中文</option><option value="zh-CN">简体中文</option><option value="en">English</option><option value="ja">日本語</option><option value="ko">한국어</option><option value="es">Español</option><option value="fr">Français</option></select></div>
   <div class="me" id="me">連線中…</div>
   <div style="margin-top:6px">
     <input type="text" id="idInput" maxlength="8" style="width:130px" placeholder="你的 ID（8字內）">
     <button class="mini" id="idBtn" data-i="setId">設定 ID</button>
+    <select id="tagSel" style="max-width:110px"><option value="">📍 家鄉</option></select>
+    <button class="mini" id="invBtn">📣 邀請助攻</button>
     <button class="mini" id="howBtn">❓ <span data-i="howto">怎麼玩</span></button>
     <label style="font-size:12px;color:var(--muted)"><input type="checkbox" id="ecoChk"> <span data-i="eco">省電模式</span></label>
   </div>
@@ -132,13 +134,16 @@
 <section class="cities" id="cities"></section>
 
 <div class="cols">
-  <div class="panel"><h3>💬 <span data-i="chatTitle">陣營聊天室</span></h3>
+  <div class="panel"><h3>💬 <span data-i="chatTitle">陣營聊天室</span> <span class="me" id="allyLine"></span></h3>
+    <div style="margin-bottom:6px"><button class="mini" id="scopeF">陣營</button> <button class="mini" id="scopeA">盟友</button></div>
     <div id="chatlog"></div>
     <div style="margin-top:8px;display:flex;gap:6px"><input type="text" id="chatInput" maxlength="40" style="flex:1" placeholder="跟同陣營喊話（40字內）"><button class="mini" id="chatBtn" data-i="send">送出</button></div>
     <div class="me" style="font-size:11px;margin-top:4px" data-i="chatNote">敏感詞會自動變 ****；聊天僅即時顯示、不保存；10 秒可發 1 句</div>
   </div>
   <div class="panel"><h3>🏆 <span data-i="heroes">今日英雄榜</span></h3><ul id="heroes"></ul>
     <h3 style="margin-top:12px">🎖️ <span data-i="badges">我的徽章</span></h3><div id="badges"><span class="me" data-i="noBadge">尚無徽章，點滿 100 下拿「參戰者」！</span></div>
+    <h3 style="margin-top:12px">📣 助攻榜</h3><ul id="assists"></ul>
+    <div id="switchZone" style="margin-top:10px"></div>
   </div>
 </div>
 
@@ -183,6 +188,7 @@ const I18N={
 'zh-TW':{title:'大王旗 KING OF THE HILL',structure:'6 個陣營 → 搶 6 面城市旗 → 奪 1 面世界王旗',online:'在線',people:'人',setId:'設定 ID',howto:'怎麼玩',eco:'省電模式',share:'生成戰報卡，叫人來幫忙',cities:'城市旗（每小時結算）',chatTitle:'陣營聊天室',send:'送出',chatNote:'敏感詞會自動變 ****；聊天僅即時顯示、不保存；10 秒可發 1 句',heroes:'今日英雄榜',badges:'我的徽章',noBadge:'尚無徽章，點滿 100 下拿「參戰者」！',holdBoard:'持旗時間榜（世界旗・本日）',events:'即時戰況',hof:'名人堂',shopT:'加成（付費功能）',shopNote:'免費版先行中。付費加成（直購限時效果、不賣代幣）審查通過後開放：所有加成共用 ×1.75 封頂、不疊加，人多永遠打得贏錢多。',rulesT:'公開規則（不偷調）',r1:'手動點擊上限 8 下／秒，伺服器計算',r2:'被奪旗的陣營 10 分鐘內反攻 +10%（人人適用）',r3:'世界旗看全日持旗總時間決勝負，每日 22:00 結算',r4:'標語與聊天自由輸入，敏感詞自動遮罩，檢舉 3 次下架／禁言',r5:'獎勵只有榮譽（稱號／徽章／名人堂），不加戰力、不賣勝利',foot:'玩家自訂內容不翻譯，翻譯僅限介面',howTitle:'怎麼玩？10 秒看懂',h1:'你已經有陣營了',h1b:'——6 個陣營自動分好，看頁面上方。',h2:'點大旗！',h2b:'不是你們的就搶、是你們的就守。',h3:'守越久越贏',h3b:'：世界旗每天 22:00 結算、城市旗每小時結算；MVP 有稱號、進名人堂。',h4:'跟同陣營聊天喊話',h4b:'，奪旗後可以掛上你自己寫的標語。',go:'知道了，開打！',presetSlogan:'掛預設標語',customSlogan:'掛我的標語',report:'檢舉這句標語'},
 'zh-CN':{title:'大王旗 KING OF THE HILL',structure:'6 个阵营 → 抢 6 面城市旗 → 夺 1 面世界王旗',online:'在线',people:'人',setId:'设定 ID',howto:'怎么玩',eco:'省电模式',share:'生成战报卡，叫人来帮忙',cities:'城市旗（每小时结算）',chatTitle:'阵营聊天室',send:'发送',chatNote:'敏感词会自动变 ****；聊天仅即时显示、不保存；10 秒可发 1 句',heroes:'今日英雄榜',badges:'我的徽章',noBadge:'尚无徽章，点满 100 下拿「参战者」！',holdBoard:'持旗时间榜（世界旗・本日）',events:'即时战况',hof:'名人堂',shopT:'加成（付费功能）',shopNote:'免费版先行中。付费加成（直购限时效果、不卖代币）审查通过后开放：所有加成共用 ×1.75 封顶、不叠加，人多永远打得赢钱多。',rulesT:'公开规则（不偷调）',r1:'手动点击上限 8 下／秒，服务器计算',r2:'被夺旗的阵营 10 分钟内反攻 +10%（人人适用）',r3:'世界旗看全日持旗总时间决胜负，每日 22:00 结算',r4:'标语与聊天自由输入，敏感词自动遮罩，检举 3 次下架／禁言',r5:'奖励只有荣誉（称号／徽章／名人堂），不加战力、不卖胜利',foot:'玩家自订内容不翻译，翻译仅限界面',howTitle:'怎么玩？10 秒看懂',h1:'你已经有阵营了',h1b:'——6 个阵营自动分好，看页面上方。',h2:'点大旗！',h2b:'不是你们的就抢、是你们的就守。',h3:'守越久越赢',h3b:'：世界旗每天 22:00 结算、城市旗每小时结算；MVP 有称号、进名人堂。',h4:'跟同阵营聊天喊话',h4b:'，夺旗后可以挂上你自己写的标语。',go:'知道了，开打！',presetSlogan:'挂预设标语',customSlogan:'挂我的标语',report:'检举这句标语'},
 'en':{title:'KING OF THE HILL',structure:'6 factions → 6 city flags → 1 world flag',online:'Online',people:'players',setId:'Set ID',howto:'How to play',eco:'Power saver',share:'Make a war-report card & call for help',cities:'City flags (settle hourly)',chatTitle:'Faction chat',send:'Send',chatNote:'Sensitive words become **** automatically. Chat is live only, not stored. 1 message per 10s.',heroes:'Heroes of the day',badges:'My badges',noBadge:'No badges yet — 100 taps earns "Combatant"!',holdBoard:'Hold-time board (World, today)',events:'Live battle feed',hof:'Hall of fame',shopT:'Boosts (paid)',shopNote:'Free version first. Paid boosts (direct-purchase timed effects, no tokens) open after review: all boosts share a ×1.75 cap, never stack — numbers always beat money.',rulesT:'Public rules (never secretly tuned)',r1:'Manual clicks capped at 8/sec, server-side',r2:'A faction that just lost a flag gets +10% counterattack for 10 min (everyone)',r3:'World flag is won by total hold time, settled daily 22:00',r4:'Free text for slogans & chat; sensitive words auto-masked; 3 reports removes/mutes',r5:'Rewards are honors only (titles/badges/hall of fame) — no power, no bought wins',foot:'Player content is not translated; UI only',howTitle:'How to play — 10 seconds',h1:'You already have a faction',h1b:' — one of 6, assigned automatically (see top).',h2:'Tap the big flag!',h2b:' Not yours? Take it. Yours? Defend it.',h3:'Hold it longer to win',h3b:': world flag settles daily 22:00, city flags hourly; MVPs earn titles and the hall of fame.',h4:'Chat with your faction',h4b:', and hang your own slogan when you hold the flag.',go:'Got it — fight!',presetSlogan:'Use preset slogan',customSlogan:'Hang my slogan',report:'Report this slogan'},
+'ko':{title:'대왕기 KING OF THE HILL',structure:'6개 진영 → 도시기 6개 → 세계 왕기 1개',online:'온라인',people:'명',setId:'ID 설정',howto:'플레이 방법',eco:'절전 모드',share:'전황 카드 만들기',cities:'도시기 (매시간 정산)',chatTitle:'진영 채팅',send:'보내기',chatNote:'민감한 단어는 자동으로 ****가 됩니다. 채팅은 실시간 표시만, 저장 안 됨. 10초에 1개.',heroes:'오늘의 영웅',badges:'내 배지',noBadge:'아직 배지가 없습니다 — 100번 탭하면 "참전자"!',holdBoard:'보유 시간 랭킹 (세계기, 오늘)',events:'실시간 전황',hof:'명예의 전당',shopT:'부스트 (유료)',shopNote:'무료 버전 먼저. 유료 부스트는 심사 후 열립니다: 모든 부스트 합산 ×1.75 상한, 중복 없음.',rulesT:'공개 규칙',r1:'수동 탭은 초당 8회까지, 서버 계산',r2:'기를 빼앗긴 진영은 10분간 반격 +10%',r3:'세계기는 총 보유 시간으로 승부, 매일 22:00 정산',r4:'슬로건과 채팅은 자유 입력, 민감어는 자동 마스킹, 신고 3회 시 삭제/뮤트',r5:'보상은 명예뿐 (칭호/배지/전당) — 힘은 팔지 않습니다',foot:'플레이어 문구는 번역되지 않습니다 (UI만)',howTitle:'플레이 방법 — 10초면 충분',h1:'이미 진영이 정해졌습니다',h1b:' — 6개 진영 중 하나, 자동 배정 (상단 확인).',h2:'큰 기를 탭!',h2b:' 우리 것이 아니면 빼앗고, 우리 것이면 지키세요.',h3:'오래 지킬수록 승리',h3b:': 세계기는 매일 22:00, 도시기는 매시간 정산. MVP는 칭호와 전당 입성.',h4:'진영 채팅으로 소통',h4b:'하고, 기를 잡으면 나만의 슬로건을 걸 수 있습니다.',go:'알겠어, 전투 시작!',presetSlogan:'기본 슬로건 걸기',customSlogan:'내 슬로건 걸기',report:'이 슬로건 신고'},'es':{title:'KING OF THE HILL',structure:'6 facciones → 6 banderas de ciudad → 1 bandera mundial',online:'En línea',people:'jugadores',setId:'Poner ID',howto:'Cómo jugar',eco:'Ahorro de energía',share:'Crear tarjeta de batalla',cities:'Banderas de ciudad (cierre cada hora)',chatTitle:'Chat de facción',send:'Enviar',chatNote:'Las palabras sensibles se vuelven **** automáticamente. El chat es en vivo, no se guarda. 1 mensaje cada 10 s.',heroes:'Héroes del día',badges:'Mis insignias',noBadge:'Sin insignias aún: ¡100 toques = "Combatiente"!',holdBoard:'Tiempo de posesión (Mundial, hoy)',events:'Batalla en vivo',hof:'Salón de la fama',shopT:'Impulsos (pago)',shopNote:'Primero la versión gratis. Los impulsos pagos se abren tras la revisión: tope compartido ×1.75, sin acumular.',rulesT:'Reglas públicas',r1:'Toques manuales: máx. 8/s, lado servidor',r2:'La facción que pierde una bandera contraataca +10% por 10 min',r3:'La bandera mundial se gana por tiempo total, cierre diario 22:00',r4:'Texto libre en lemas y chat; palabras sensibles enmascaradas; 3 reportes eliminan/silencian',r5:'Recompensas solo honoríficas (títulos/insignias/salón). No se vende poder',foot:'El contenido de jugadores no se traduce (solo la interfaz)',howTitle:'Cómo jugar: 10 segundos',h1:'Ya tienes facción',h1b:' — una de 6, asignada automáticamente (ver arriba).',h2:'¡Toca la gran bandera!',h2b:' Si no es tuya, quítasela. Si es tuya, defiéndela.',h3:'Aguanta más para ganar',h3b:': la mundial cierra a las 22:00, las de ciudad cada hora; el MVP gana título y salón.',h4:'Chatea con tu facción',h4b:' y cuelga tu propio lema cuando tengas la bandera.',go:'¡Entendido, a luchar!',presetSlogan:'Lema predefinido',customSlogan:'Colgar mi lema',report:'Reportar este lema'},'fr':{title:'KING OF THE HILL',structure:'6 factions → 6 drapeaux de ville → 1 drapeau mondial',online:'En ligne',people:'joueurs',setId:'Définir ID',howto:'Comment jouer',eco:'Économie d’énergie',share:'Créer une carte de bataille',cities:'Drapeaux de ville (règlement horaire)',chatTitle:'Chat de faction',send:'Envoyer',chatNote:'Les mots sensibles deviennent **** automatiquement. Chat en direct uniquement, non enregistré. 1 message / 10 s.',heroes:'Héros du jour',badges:'Mes badges',noBadge:'Aucun badge — 100 taps = « Combattant » !',holdBoard:'Temps de possession (Mondial, aujourd’hui)',events:'Bataille en direct',hof:'Panthéon',shopT:'Boosts (payant)',shopNote:'Version gratuite d’abord. Les boosts payants ouvriront après validation : plafond partagé ×1.75, sans cumul.',rulesT:'Règles publiques',r1:'Taps manuels : 8/s max, côté serveur',r2:'La faction qui perd un drapeau contre-attaque à +10 % pendant 10 min',r3:'Le drapeau mondial se gagne au temps total, règlement quotidien 22:00',r4:'Texte libre pour slogans et chat ; mots sensibles masqués ; 3 signalements = retrait/muet',r5:'Récompenses honorifiques uniquement (titres/badges/panthéon). Aucun pouvoir à vendre',foot:'Le contenu des joueurs n’est pas traduit (interface seulement)',howTitle:'Comment jouer — 10 secondes',h1:'Vous avez déjà une faction',h1b:' — une parmi 6, attribuée automatiquement (voir en haut).',h2:'Tapez le grand drapeau !',h2b:' Pas le vôtre ? Prenez-le. Le vôtre ? Défendez-le.',h3:'Tenez plus longtemps pour gagner',h3b:' : mondial à 22:00 chaque jour, villes chaque heure ; le MVP gagne titre et panthéon.',h4:'Discutez avec votre faction',h4b:' et accrochez votre slogan quand vous tenez le drapeau.',go:'Compris, au combat !',presetSlogan:'Slogan prédéfini',customSlogan:'Accrocher mon slogan',report:'Signaler ce slogan'},
 'ja':{title:'大王旗 KING OF THE HILL',structure:'6 陣営 → 都市旗 6 本 → 世界旗 1 本',online:'オンライン',people:'人',setId:'ID設定',howto:'遊び方',eco:'省電力',share:'戦況カードを作って助けを呼ぶ',cities:'都市旗（1時間ごと決算）',chatTitle:'陣営チャット',send:'送信',chatNote:'センシティブな言葉は自動で **** になります。チャットは表示のみ・保存されません。10秒に1回送信可。',heroes:'今日の英雄',badges:'自分のバッジ',noBadge:'バッジはまだ。100タップで「参戦者」獲得！',holdBoard:'保持時間ランキング（世界旗・本日）',events:'リアルタイム戦況',hof:'殿堂',shopT:'ブースト（有料）',shopNote:'まず無料版。有料ブースト（トークンなし・時間制効果の直接購入）は審査後に開放：全ブースト共通で ×1.75 上限、重複なし。人数はお金に勝ちます。',rulesT:'公開ルール（こっそり変更なし）',r1:'手動タップは毎秒8回まで、サーバー計算',r2:'旗を奪われた陣営は10分間、反撃 +10%（全員適用）',r3:'世界旗は保持時間の合計で勝敗、毎日22:00決算',r4:'標語とチャットは自由入力、センシティブ語は自動マスク、通報3回で削除／ミュート',r5:'報酬は名誉のみ（称号／バッジ／殿堂）。戦力は売りません',foot:'プレイヤーの文章は翻訳されません（UIのみ）',howTitle:'遊び方・10秒でわかる',h1:'もう陣営が決まっています',h1b:'——6陣営のいずれかに自動配属（上部を確認）。',h2:'大旗をタップ！',h2b:'自分のでなければ奪い、自分のであれば守る。',h3:'長く守った方が勝ち',h3b:'：世界旗は毎日22:00、都市旗は毎時決算。MVPは称号と殿堂入り。',h4:'陣営チャットで声をかけ',h4b:'、旗を持てば自分の標語を掲げられます。',go:'わかった、戦う！',presetSlogan:'定型標語を掲げる',customSlogan:'自分の標語を掲げる',report:'この標語を通報'}
 };
 let LANG='zh-TW';
@@ -194,12 +200,13 @@ const SLOGANS=['旗在人在，今晚不睡','這面旗，我們守定了','不�
 $('sloganSel').innerHTML=SLOGANS.map((s,i)=>'<option value="'+i+'">'+s+'</option>').join('');
 
 const proto=location.protocol==='https:'?'wss:':'ws:';
-let ws,S=null,myFaction=null,lastDangerAt=0,myId='',langAutoDone=false;
+let ws,S=null,myFaction=null,lastDangerAt=0,myId='',langAutoDone=false,chatScope='faction';
 try{ myId=localStorage.getItem('kf_id')||''; }catch(e){}
 if(myId) $('idInput').value=myId;
 function connect(){
   ws=new WebSocket(proto+'//'+location.host);
-  ws.onopen=()=>{ if(myId) send({type:'setId',name:myId}); };
+  ws.onopen=()=>{ if(myId) send({type:'setId',name:myId});
+    const inv=new URLSearchParams(location.search).get('inv'); if(inv) send({type:'join',inv:inv}); };
   ws.onmessage=e=>{const m=JSON.parse(e.data);
     if(m.type==='state'){S=m; render();}
     else if(m.type==='capture'){ showFlash('🏴 '+fname(m.holder)+' 奪下了'+m.name+'！'); awardBadge('cap'); }
@@ -210,7 +217,7 @@ function connect(){
 function send(o){ if(ws&&ws.readyState===1) ws.send(JSON.stringify(o)); }
 function fname(id){const f=(S&&S.factions||[]).find(x=>x.id===id);return f?f.name:'無主';}
 function fcolor(id){const f=(S&&S.factions||[]).find(x=>x.id===id);return f?f.color:'#999';}
-function toast(t){const el=$('toast');const map={masked:'部分文字含敏感詞，已自動遮罩 ****',chat_slow:'慢一點，10 秒可發 1 句',chat_rejected:'這句不能送出（含網址或導流字眼）',muted:'你已被禁言 10 分鐘',id_rejected:'這個 ID 不能用（保留字或敏感詞）',id_taken:'這個 ID 已被現任英雄使用',id_cooldown:'ID 24 小時只能改一次',slogan_rejected:'標語不能含網址',report_cap:'今日檢舉次數已用完'};el.textContent=map[t]||t;el.style.display='block';setTimeout(()=>el.style.display='none',2600);}
+function toast(t){const el=$('toast');const map={masked:'部分文字含敏感詞，已自動遮罩 ****',chat_slow:'慢一點，10 秒可發 1 句',chat_rejected:'這句不能送出（含網址或導流字眼）',muted:'你已被禁言 10 分鐘',id_rejected:'這個 ID 不能用（保留字或敏感詞）',id_taken:'這個 ID 已被現任英雄使用',id_cooldown:'ID 24 小時只能改一次',slogan_rejected:'標語不能含網址',report_cap:'今日檢舉次數已用完',switch_used:'已經換過陣營了',switch_points:'貢獻要滿 1,000 點才能換陣營',copied:'邀請連結已複製，快貼給朋友'};el.textContent=map[t]||t;el.style.display='block';setTimeout(()=>el.style.display='none',2600);}
 function showFlash(t){$('flashText').textContent=t;$('flash').style.display='flex';setTimeout(()=>$('flash').style.display='none',2400);}
 function badges(){ try{return JSON.parse(localStorage.getItem('kf_badges')||'[]');}catch(e){return[];} }
 function awardBadge(b){ const list=badges(); if(!list.includes(b)){ list.push(b); try{localStorage.setItem('kf_badges',JSON.stringify(list));}catch(e){} renderBadges(); } }
@@ -232,7 +239,7 @@ function render(){
   myFaction=S.you.faction;
   $('online').textContent=S.online;
   if(!langAutoDone){ langAutoDone=true; let saved=null; try{saved=localStorage.getItem('kf_lang');}catch(e){}
-    if(!saved&&S.you.geo&&S.you.geo.cc){ const cc=S.you.geo.cc; const map={tw:'zh-TW',hk:'zh-TW',mo:'zh-TW',cn:'zh-CN',sg:'zh-CN',jp:'ja'};
+    if(!saved&&S.you.geo&&S.you.geo.cc){ const cc=S.you.geo.cc; const map={tw:'zh-TW',hk:'zh-TW',mo:'zh-TW',cn:'zh-CN',sg:'zh-CN',jp:'ja',kr:'ko',es:'es',mx:'es',ar:'es',cl:'es',co:'es',pe:'es',fr:'fr',be:'fr'};
       const want=map[cc]||'en'; if(want!==LANG){ LANG=want; applyLang(); } } }
   $('me').innerHTML=(S.you.tag?'📍'+S.you.tag+'｜':'')+'ID：<b>'+S.you.displayId+'</b>'+(S.you.title?' <span class="badge">'+S.you.title+'</span>':'')+'｜陣營：<b style="color:'+fcolor(myFaction)+'">'+fname(myFaction)+'</b>｜貢獻：<b>'+S.you.clicks+'</b>';
   if(S.you.clicks>=100) awardBadgeSilent('join');
@@ -265,7 +272,15 @@ function render(){
   $('heroes').innerHTML=S.heroes.map(h=>'<li>'+(h.title?h.title+' ':'')+'<b>'+escapeHtml(h.name)+'</b>（<span style="color:'+fcolor(h.faction)+'">'+fname(h.faction)+'</span>）'+h.clicks+' 點</li>').join('')||'<li>尚無</li>';
   $('events').innerHTML=S.events.map(e=>'<li>'+escapeHtml(e.text)+'</li>').join('')||'<li>尚無戰況</li>';
   $('history').innerHTML=S.history.map(h=>'<li>'+h.name+'：'+(h.winner?fname(h.winner):'無人')+(h.mvp?'・MVP '+escapeHtml(h.mvp):'')+'</li>').join('')||'<li>尚無結算</li>';
-  $('chatlog').innerHTML=S.chat.map(m=>'<div><b>'+escapeHtml(m.name)+'</b>：'+escapeHtml(m.text)+'<span class="rep" data-rep="'+m.mid+'">檢舉</span></div>').join('');
+  $('allyLine').textContent='｜本週盟友：'+fname(S.you.ally);
+  $('assists').innerHTML=(S.assists||[]).map(a=>'<li>'+escapeHtml(a.name)+'（'+fname(a.faction)+'）邀來 '+a.count+' 位援軍</li>').join('')||'<li>尚無</li>';
+  const sw=$('switchZone');
+  if(!S.you.switched){ if(S.you.clicks>=1000){ sw.innerHTML='<b>🔄 換陣營</b>（貢獻 '+S.you.clicks+'，換營後貢獻折半、公開紀錄）<br><select id="swSel">'+S.factions.filter(f=>f.id!==myFaction).map(f=>'<option value="'+f.id+'">'+f.name+'</option>').join('')+'</select> <button class="mini" id="swBtn">確定換營</button>';
+    const b=$('swBtn'); if(b) b.onclick=()=>send({type:'switchFaction',faction:$('swSel').value}); }
+    else sw.innerHTML='<span class="me">🔄 換陣營：貢獻滿 1,000 點解鎖（目前 '+S.you.clicks+'）</span>'; }
+  else sw.innerHTML='<span class="me">🔄 已換過陣營</span>';
+  const msgs=chatScope==='ally'?(S.chatAlly||[]):S.chat;
+  $('chatlog').innerHTML=msgs.map(m=>'<div><b>'+escapeHtml(m.name)+'</b>：'+escapeHtml(m.text)+'<span class="rep" data-rep="'+m.mid+'">檢舉</span></div>').join('');
   $('chatlog').scrollTop=$('chatlog').scrollHeight;
   document.querySelectorAll('[data-rep]').forEach(el=>el.onclick=()=>send({type:'reportChat',mid:+el.dataset.rep}));
   renderBadges();
@@ -283,7 +298,17 @@ $('sloganBtn').onclick=()=>send({type:'slogan',idx:+$('sloganSel').value});
 $('customBtn').onclick=()=>{const t=$('customSlogan').value.trim(); if(t){send({type:'customSlogan',text:t}); $('customSlogan').value='';}};
 $('reportSloganBtn').onclick=()=>send({type:'reportSlogan'});
 $('idBtn').onclick=()=>{const v=$('idInput').value.trim(); if(v){myId=v; try{localStorage.setItem('kf_id',v);}catch(e){} send({type:'setId',name:v});}};
-function sendChat(){const t=$('chatInput').value.trim(); if(t){send({type:'chat',text:t}); $('chatInput').value='';}}
+function sendChat(){const t=$('chatInput').value.trim(); if(t){send({type:'chat',text:t,scope:chatScope}); $('chatInput').value='';}}
+$('scopeF').onclick=()=>{chatScope='faction'; if(S)render();};
+$('scopeA').onclick=()=>{chatScope='ally'; if(S)render();};
+const HOMETOWNS=['台北','新北','基隆','桃園','新竹','苗栗','台中','彰化','南投','雲林','嘉義','台南','高雄','屏東','宜蘭','花蓮','台東','澎湖','金門','馬祖','Tokyo','Osaka','Seoul','Busan','Bangkok','Singapore','Hong Kong','New York','Los Angeles','London','Paris','Berlin','Madrid','Sydney','Toronto','北京','上海','广州','深圳','香港','澳门'];
+$('tagSel').innerHTML='<option value="">📍 家鄉</option>'+HOMETOWNS.map(c=>'<option value="'+c+'">'+c+'</option>').join('');
+$('tagSel').onchange=()=>{ if($('tagSel').value) send({type:'setTag',tag:$('tagSel').value}); };
+$('invBtn').onclick=()=>{ if(!S)return; const link=location.origin+'/?inv='+encodeURIComponent(S.you.faction+':'+S.you.displayId);
+  const txt='🏴 來幫'+fname(myFaction)+'守王旗！點開就加入我這軍：'+link;
+  if(navigator.share){ navigator.share({text:txt}); }
+  else if(navigator.clipboard){ navigator.clipboard.writeText(txt); toast('copied'); }
+  else{ prompt('複製這段邀請：',txt); } };
 $('chatBtn').onclick=sendChat;
 $('chatInput').addEventListener('keydown',e=>{if(e.key==='Enter')sendChat();});
 $('ecoChk').onchange=()=>{document.body.classList.toggle('reduce',$('ecoChk').checked);};

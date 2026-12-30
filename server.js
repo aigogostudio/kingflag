@@ -61,6 +61,18 @@ const state = {
   chat: {}, // factionId -> [{mid, pid, name, text, at, reports:Set, hidden}]
 };
 FACTIONS.forEach((f) => { state.chat[f.id] = []; });
+function allyOf(fid) {
+  const idx = FACTIONS.findIndex((f) => f.id === fid);
+  const week = Math.floor(Date.now() / (7 * 24 * 3600 * 1000));
+  const rot = week % 3;
+  const order = FACTIONS.map((_, i) => FACTIONS[(i + rot) % FACTIONS.length].id);
+  const pos = order.indexOf(fid);
+  const pairPos = pos % 2 === 0 ? pos + 1 : pos - 1;
+  return order[pairPos];
+}
+function allyRoomKey(fid) { const a = allyOf(fid); return 'ally:' + [fid, a].sort().join('+'); }
+const assists = {}; // inviterKey -> {name, faction, count} (resets on server restart; daily board by design)
+const HOMETOWNS = ['台北','新北','基隆','桃園','新竹','苗栗','台中','彰化','南投','雲林','嘉義','台南','高雄','屏東','宜蘭','花蓮','台東','澎湖','金門','馬祖','Tokyo','Osaka','Seoul','Busan','Bangkok','Singapore','Hong Kong','New York','Los Angeles','London','Paris','Berlin','Madrid','Sydney','Toronto','北京','上海','广州','深圳','香港','澳门'];
 let midSeq = 0;
 
 function factionByRegion(region) {
@@ -247,8 +259,10 @@ function snapshot(forPlayer) {
     events: state.events.slice(0, 8),
     history: state.history.slice(0, 8),
     chat: forPlayer ? state.chat[forPlayer.faction].filter((m) => !m.hidden).slice(-30).map((m) => ({ mid: m.mid, name: m.name, text: m.text, at: m.at })) : [],
+    chatAlly: forPlayer ? (state.chat[allyRoomKey(forPlayer.faction)] || []).filter((m) => !m.hidden).slice(-30).map((m) => ({ mid: m.mid, name: m.name, text: m.text, at: m.at })) : [],
+    assists: Object.values(assists).sort((a, b) => b.count - a.count).slice(0, 5),
     paidEnabled: PAID_ENABLED, nextWorldAt, nextCityAt,
-    you: forPlayer ? { faction: forPlayer.faction, clicks: forPlayer.clicks, spent: forPlayer.spent, paused: forPlayer.paused, displayId: forPlayer.displayId, tag: forPlayer.tag || '', geo: forPlayer.geo ? { cc: forPlayer.geo.cc, city: forPlayer.geo.city } : null, title: forPlayer.title && forPlayer.title.until > Date.now() ? forPlayer.title.text : null, mutedUntil: forPlayer.mutedUntil } : null,
+    you: forPlayer ? { faction: forPlayer.faction, clicks: forPlayer.clicks, spent: forPlayer.spent, paused: forPlayer.paused, displayId: forPlayer.displayId, tag: forPlayer.tag || '', geo: forPlayer.geo ? { cc: forPlayer.geo.cc, city: forPlayer.geo.city } : null, ally: allyOf(forPlayer.faction), switched: !!forPlayer.switched, myAssists: (assists[forPlayer.faction + ':' + forPlayer.displayId] || {}).count || 0, title: forPlayer.title && forPlayer.title.until > Date.now() ? forPlayer.title.text : null, mutedUntil: forPlayer.mutedUntil } : null,
   };
 }
 function broadcast() { for (const [ws, p] of state.players) if (ws.readyState === 1) ws.send(JSON.stringify(snapshot(p))); }
@@ -328,7 +342,9 @@ wss.on('connection', async (ws, req) => {
       if (!text || hasUrl(text)) { ws.send(JSON.stringify({ type: 'notice', text: 'chat_rejected' })); return; }
       p.lastChatAt = now;
       if (mask(text) !== text) ws.send(JSON.stringify({ type: 'notice', text: 'masked' }));
-      const room = state.chat[p.faction];
+      const roomKey = msg.scope === 'ally' ? allyRoomKey(p.faction) : p.faction;
+      if (!state.chat[roomKey]) state.chat[roomKey] = [];
+      const room = state.chat[roomKey];
       room.push({ mid: ++midSeq, pid: p.id, name: (p.tag ? p.tag + '・' : '') + p.displayId, text: mask(text), at: now, reports: new Set(), hidden: false });
       while (room.length > 50) room.shift();
       broadcast();
@@ -349,6 +365,26 @@ wss.on('connection', async (ws, req) => {
         }
       }
     }
+    else if (msg.type === 'join' && msg.inv && !p.joinedViaInv) {
+      const [invFaction, invName] = String(msg.inv).split(':');
+      if (FACTIONS.some((f) => f.id === invFaction) && invName) {
+        p.joinedViaInv = true; p.faction = invFaction;
+        const key = invFaction + ':' + invName;
+        if (!assists[key]) assists[key] = { name: invName, faction: invFaction, count: 0 };
+        assists[key].count += 1;
+        pushEvent(`${invName} 的邀請帶來一位援軍加入${factionName(invFaction)}！`);
+        ws.send(JSON.stringify(snapshot(p))); broadcast();
+      }
+    }
+    else if (msg.type === 'switchFaction' && FACTIONS.some((f) => f.id === msg.faction) && msg.faction !== p.faction) {
+      if (p.switched) { ws.send(JSON.stringify({ type: 'notice', text: 'switch_used' })); return; }
+      if (p.clicks < (parseInt(process.env.SWITCH_POINTS || '1000', 10))) { ws.send(JSON.stringify({ type: 'notice', text: 'switch_points' })); return; }
+      const oldName = (p.tag ? p.tag + '・' : '') + p.displayId;
+      p.clicks = Math.floor(p.clicks / 2); p.faction = msg.faction; p.switched = true;
+      pushEvent(`${oldName} 改投 ${factionName(msg.faction)}（公開紀錄）`);
+      ws.send(JSON.stringify(snapshot(p))); broadcast();
+    }
+    else if (msg.type === 'setTag' && HOMETOWNS.includes(String(msg.tag))) { p.tag = String(msg.tag); ws.send(JSON.stringify(snapshot(p))); broadcast(); }
     else if (msg.type === 'setFaction' && !p.changedOnce && FACTIONS.some((f) => f.id === msg.faction)) { p.faction = msg.faction; p.changedOnce = true; ws.send(JSON.stringify(snapshot(p))); broadcast(); }
     else if (msg.type === 'pauseBuy') { p.paused = !!msg.value; ws.send(JSON.stringify(snapshot(p))); }
     else if (msg.type === 'buy') {
