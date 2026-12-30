@@ -273,7 +273,7 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.
 const server = http.createServer((req, res) => {
   let file = req.url === '/' ? '/index.html' : req.url.split('?')[0];
   let fp = path.join(__dirname, 'public', file);
-  if (!fs.existsSync(fp) && file === '/index.html') fp = path.join(__dirname, 'index.html');
+  if (!fs.existsSync(fp)) fp = path.join(__dirname, file);
   if (!fp.startsWith(__dirname) || !fs.existsSync(fp) || fs.statSync(fp).isDirectory()) { res.writeHead(404); return res.end('not found'); }
   res.writeHead(200, { 'Content-Type': MIME[path.extname(fp)] || 'application/octet-stream' });
   fs.createReadStream(fp).pipe(res);
