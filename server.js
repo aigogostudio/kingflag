@@ -77,14 +77,20 @@ function balancedFaction() {
   return FACTIONS.map((f) => f.id).sort((a, b) => counts[a] - counts[b])[0];
 }
 const geoCache = new Map();
-function lookupCountry(ip) {
+const TW_CITIES = { taipei:'台北','new taipei':'新北',taoyuan:'桃園',taichung:'台中',tainan:'台南',kaohsiung:'高雄',chiayi:'嘉義',hsinchu:'新竹',keelung:'基隆',yilan:'宜蘭',hualien:'花蓮',taitung:'台東',pingtung:'屏東',changhua:'彰化',yunlin:'雲林',nantou:'南投',miaoli:'苗栗',penghu:'澎湖',kinmen:'金門',lienchiang:'馬祖' };
+function geoTag(geo) {
+  if (!geo) return '';
+  if (geo.cc === 'tw') return TW_CITIES[String(geo.city || '').toLowerCase()] || geo.city || '台灣';
+  return geo.city || geo.country || geo.cc.toUpperCase();
+}
+function lookupGeo(ip) {
   if (!ip || ip === '127.0.0.1' || ip.startsWith('::')) return Promise.resolve(null);
   if (geoCache.has(ip)) return Promise.resolve(geoCache.get(ip));
   return new Promise((resolve) => {
-    const req = http.get(`http://ip-api.com/json/${encodeURIComponent(ip)}?fields=status,countryCode`, { timeout: 1500 }, (res) => {
+    const req = http.get(`http://ip-api.com/json/${encodeURIComponent(ip)}?fields=status,country,countryCode,city`, { timeout: 1500 }, (res) => {
       let body = ''; res.on('data', (d) => { body += d; });
-      res.on('end', () => { let cc = null; try { const j = JSON.parse(body); if (j.status === 'success') cc = String(j.countryCode || '').toLowerCase(); } catch {}
-        geoCache.set(ip, cc); resolve(cc); });
+      res.on('end', () => { let g = null; try { const j = JSON.parse(body); if (j.status === 'success') g = { cc: String(j.countryCode || '').toLowerCase(), city: j.city || '', country: j.country || '' }; } catch {}
+        geoCache.set(ip, g); resolve(g); });
     });
     req.on('error', () => resolve(null));
     req.on('timeout', () => { req.destroy(); resolve(null); });
@@ -114,7 +120,7 @@ function applyClick(p, target) {
   const power = effectiveMultiplier(p, flag);
   p.clicks += 1;
   const ce = flag.contrib[p.id] || { n: 0, name: p.displayId, faction: p.faction };
-  ce.n += 1; ce.name = p.displayId; ce.faction = p.faction;
+  ce.n += 1; ce.name = (p.tag ? p.tag + '・' : '') + p.displayId; ce.faction = p.faction;
   flag.contrib[p.id] = ce;
 
   if (!flag.holder) {
@@ -232,7 +238,7 @@ function snapshot(forPlayer) {
   for (const p of state.players.values()) board[p.faction] = (board[p.faction] || 0) + p.clicks;
   const heroes = [...state.players.values()]
     .sort((a, b) => b.clicks - a.clicks).slice(0, 5)
-    .map((p) => ({ name: p.displayId, faction: p.faction, clicks: p.clicks, title: p.title && p.title.until > Date.now() ? p.title.text : null }));
+    .map((p) => ({ name: (p.tag ? p.tag + '・' : '') + p.displayId, faction: p.faction, clicks: p.clicks, title: p.title && p.title.until > Date.now() ? p.title.text : null }));
   return {
     type: 'state',
     world: pub(state.world), cities: state.cities.map(pub),
@@ -242,7 +248,7 @@ function snapshot(forPlayer) {
     history: state.history.slice(0, 8),
     chat: forPlayer ? state.chat[forPlayer.faction].filter((m) => !m.hidden).slice(-30).map((m) => ({ mid: m.mid, name: m.name, text: m.text, at: m.at })) : [],
     paidEnabled: PAID_ENABLED, nextWorldAt, nextCityAt,
-    you: forPlayer ? { faction: forPlayer.faction, clicks: forPlayer.clicks, spent: forPlayer.spent, paused: forPlayer.paused, displayId: forPlayer.displayId, title: forPlayer.title && forPlayer.title.until > Date.now() ? forPlayer.title.text : null, mutedUntil: forPlayer.mutedUntil } : null,
+    you: forPlayer ? { faction: forPlayer.faction, clicks: forPlayer.clicks, spent: forPlayer.spent, paused: forPlayer.paused, displayId: forPlayer.displayId, tag: forPlayer.tag || '', geo: forPlayer.geo ? { cc: forPlayer.geo.cc, city: forPlayer.geo.city } : null, title: forPlayer.title && forPlayer.title.until > Date.now() ? forPlayer.title.text : null, mutedUntil: forPlayer.mutedUntil } : null,
   };
 }
 function broadcast() { for (const [ws, p] of state.players) if (ws.readyState === 1) ws.send(JSON.stringify(snapshot(p))); }
@@ -262,11 +268,12 @@ const wss = new WebSocketServer({ server });
 wss.on('connection', async (ws, req) => {
   const headerRegion = (req.headers['cf-ipcountry'] || req.headers['x-region'] || '').toString().toLowerCase();
   const clientIp = (req.headers['x-forwarded-for'] || '').toString().split(',')[0].trim() || (req.socket && req.socket.remoteAddress) || '';
+  let geo = null;
   let faction;
-  if (headerRegion) faction = factionByRegion(headerRegion);
+  if (headerRegion) { faction = factionByRegion(headerRegion); geo = { cc: headerRegion, city: '', country: '' }; }
   else {
-    const cc = await lookupCountry(clientIp).catch(() => null);
-    faction = cc ? factionByRegion(cc) : balancedFaction();
+    geo = await lookupGeo(clientIp).catch(() => null);
+    faction = geo && geo.cc ? factionByRegion(geo.cc) : balancedFaction();
   }
   // Overload guard (all paths): a launch audience concentrated in one country
   // would all land in one faction and have nobody to fight. If the assigned
@@ -278,7 +285,8 @@ wss.on('connection', async (ws, req) => {
     if (counts[faction] > avg + 1) faction = balancedFaction();
   }
   const p = { id: Math.random().toString(36).slice(2, 10), faction: faction, clicks: 0, lastClicks: [], boosts: {}, spent: 0, paused: false,
-              displayId: '無名俠客', title: null, lastChatAt: 0, mutedUntil: 0, lastIdChange: 0, changedOnce: false };
+              displayId: '無名俠客', title: null, lastChatAt: 0, mutedUntil: 0, lastIdChange: 0, changedOnce: false,
+              geo: geo, tag: geoTag(geo) };
   state.players.set(ws, p);
   ws.send(JSON.stringify(snapshot(p)));
   ws.on('message', (raw) => {
@@ -321,7 +329,7 @@ wss.on('connection', async (ws, req) => {
       p.lastChatAt = now;
       if (mask(text) !== text) ws.send(JSON.stringify({ type: 'notice', text: 'masked' }));
       const room = state.chat[p.faction];
-      room.push({ mid: ++midSeq, pid: p.id, name: p.displayId, text: mask(text), at: now, reports: new Set(), hidden: false });
+      room.push({ mid: ++midSeq, pid: p.id, name: (p.tag ? p.tag + '・' : '') + p.displayId, text: mask(text), at: now, reports: new Set(), hidden: false });
       while (room.length > 50) room.shift();
       broadcast();
     }

@@ -194,7 +194,7 @@ const SLOGANS=['旗在人在，今晚不睡','這面旗，我們守定了','不�
 $('sloganSel').innerHTML=SLOGANS.map((s,i)=>'<option value="'+i+'">'+s+'</option>').join('');
 
 const proto=location.protocol==='https:'?'wss:':'ws:';
-let ws,S=null,myFaction=null,lastDangerAt=0,myId='';
+let ws,S=null,myFaction=null,lastDangerAt=0,myId='',langAutoDone=false;
 try{ myId=localStorage.getItem('kf_id')||''; }catch(e){}
 if(myId) $('idInput').value=myId;
 function connect(){
@@ -231,7 +231,10 @@ function fmt(sec){return Math.floor(sec/60)+'分'+String(sec%60).padStart(2,'0')
 function render(){
   myFaction=S.you.faction;
   $('online').textContent=S.online;
-  $('me').innerHTML='ID：<b>'+S.you.displayId+'</b>'+(S.you.title?' <span class="badge">'+S.you.title+'</span>':'')+'｜陣營：<b style="color:'+fcolor(myFaction)+'">'+fname(myFaction)+'</b>｜貢獻：<b>'+S.you.clicks+'</b>';
+  if(!langAutoDone){ langAutoDone=true; let saved=null; try{saved=localStorage.getItem('kf_lang');}catch(e){}
+    if(!saved&&S.you.geo&&S.you.geo.cc){ const cc=S.you.geo.cc; const map={tw:'zh-TW',hk:'zh-TW',mo:'zh-TW',cn:'zh-CN',sg:'zh-CN',jp:'ja'};
+      const want=map[cc]||'en'; if(want!==LANG){ LANG=want; applyLang(); } } }
+  $('me').innerHTML=(S.you.tag?'📍'+S.you.tag+'｜':'')+'ID：<b>'+S.you.displayId+'</b>'+(S.you.title?' <span class="badge">'+S.you.title+'</span>':'')+'｜陣營：<b style="color:'+fcolor(myFaction)+'">'+fname(myFaction)+'</b>｜貢獻：<b>'+S.you.clicks+'</b>';
   if(S.you.clicks>=100) awardBadgeSilent('join');
   const w=S.world;
   $('wholder').innerHTML='世界王旗 — 王者：<span style="color:'+fcolor(w.holder)+'">'+(w.holder?fname(w.holder):'無主')+'</span>';
