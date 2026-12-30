@@ -1,26 +1,27 @@
 'use strict';
 /*
- * 大王旗 KING OF THE HILL — MVP server (free-first, paid pre-wired but DISABLED)
- * Spec: ~/workspace/game-project/kingflag-mvp-spec-final-2026-12-29.md (v1 定版)
- * - Server-authoritative clicks, 8/sec rate limit per player
- * - Shared boost ceiling x1.75 (server-enforced, never stacks beyond)
- * - World flag: daily settlement 22:00 Asia/Taipei, winner = longest total hold time
- * - City flags: hourly settlement, winner = longest hold time in the hour
- * - Preset slogans only, no user text, no accounts, no tokens
- * - Paid direct-purchase effects exist in code but PAID_ENABLED=false until
- *   Paddle domain review passes (Lin decision 2026-12-30)
+ * 大王旗 KING OF THE HILL — server v1.1 (2026-12-30)
+ * v1 core: server-authoritative clicks 8/s, world flag daily 22:00 Taipei by hold time,
+ *          city flags hourly, shared boost ceiling x1.75, paid pre-wired DISABLED.
+ * v1.1 (三方審議 68/68 + Lin 修正案定案):
+ *  - Player ID (<=8 chars, masked, 24h change cooldown, display name only, no accounts)
+ *  - Custom slogan for holding faction: instant, masked, URL banned, 3 reports -> auto-hide
+ *  - Faction chat: masked free text, 1 msg / 10 s, last 50 in memory, 3 reports -> hide + author mute 10 min
+ *  - Rewards: settlement MVP (top contributor of winning faction), titles, hall of fame with MVP
+ *  - Preset slogans expanded to 60
  */
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const { WebSocketServer } = require('ws');
+const { mask, hasUrl, isReservedId } = require('./filter');
 
 const PORT = process.env.PORT || 8080;
-const PAID_ENABLED = process.env.PAID_ENABLED === '1'; // default OFF
-const DEMO_BOTS = process.env.DEMO_BOTS === '1';       // local testing only, NEVER production
-const WORLD_ROUND_MS = parseInt(process.env.WORLD_ROUND_MS || '0', 10); // 0 = settle daily 22:00 Taipei
+const PAID_ENABLED = process.env.PAID_ENABLED === '1';
+const WORLD_ROUND_MS = parseInt(process.env.WORLD_ROUND_MS || '0', 10);
 const CITY_ROUND_MS = parseInt(process.env.CITY_ROUND_MS || String(60 * 60 * 1000), 10);
 const CEILING = 1.75;
+const SHIELD_MAX = 100;
 
 const FACTIONS = [
   { id: 'crimson', name: '緋紅軍', en: 'Crimson', color: '#e5484d' },
@@ -28,107 +29,103 @@ const FACTIONS = [
   { id: 'gold',    name: '鎏金軍', en: 'Gold',    color: '#f5b83d' },
   { id: 'jade',    name: '翠玉軍', en: 'Jade',    color: '#30a46c' },
   { id: 'violet',  name: '紫電軍', en: 'Violet',  color: '#8e6ff8' },
-  { id: 'pearl',   name: '珍珠軍', en: 'Pearl',   color: '#d7d7db' },
+  { id: 'pearl',   name: '珍珠軍', en: 'Pearl',   color: '#e8e3d8' },
 ];
 const CITIES = ['北城', '東港', '西嶺', '南灣', '中山', '高原'];
 const SLOGANS = [
-  '旗在人在，今晚不睡', '這面旗，我們守定了', '不服？點進來打', '王旗輪流做，今天到我家',
-  '我們人不多，但我們都在', '輸了不丟臉，不點才丟臉', '一旗在手，天下我有', '今晚的風，吹向我們',
-  '點到手痠也要守住', '對面的，洗洗睡吧', '旗不會自己守，快來幫忙', '我們是來拿第一的',
-  'Hold the flag, hold the night', 'One flag. One king. Us.', 'Tap like you mean it',
-  'The flag stays with us tonight', 'Outnumbered, never outtapped', 'Kings are made in one night',
-  'Your move, world', 'We came, we tapped, we conquered',
+  '旗在人在，今晚不睡','這面旗，我們守定了','不服？點進來打','王旗輪流做，今天到我家','我們人不多，但我們都在',
+  '輸了不丟臉，不點才丟臉','一旗在手，天下我有','今晚的風，吹向我們','點到手痠也要守住','對面的，洗洗睡吧',
+  '旗不會自己守，快來幫忙','我們是來拿第一的','守旗的人，運氣不會差','這不是點點點，這是尊嚴','你的手指，我的江山',
+  '別小看我們，我們超會點','旗倒了，人不能倒','今晚不奪旗，明天怎麼吹','我們點的不是旗，是未來','全體集合，旗在召喚',
+  '守住這一面，守住這一晚','對面很強，但我們人多','慢慢點，穩穩贏','旗在手，天下走','不怕慢，只怕站著看',
+  '一人點一下，江山就到手','我們的旗，我們的故事','今晚的王者，輪到我們','點下去，就是自己人','旗幟飄揚，心在飛揚',
+  'Hold the flag, hold the night','One flag. One king. Us.','Tap like you mean it','The flag stays with us tonight','Outnumbered, never outtapped',
+  'Kings are made in one night','Your move, world','We came, we tapped, we conquered','Every tap counts','Defend the colors',
+  'No retreat, no surrender','Tonight we make history','Small taps, big kingdom','United we tap','The crown is ours to take',
+  '守れるものは、旗と誇り','今夜、旗は私たちのもの','タップで天下を取ろう','負けても、旗は渡さない','みんなで守れば怖くない',
+  '깃발 아래 모여라','오늘 밤 왕은 우리다','탭 하나로 세상을 바꾸자','지는 법을 모르는 팀','끝까지 지킨다, 우리의 깃발',
+  '旗開得勝，好運跟著來','有點有贏，無點無緣','點出一個未來','江山代有才人出，今晚看我們','旗正飄飄，人正招招',
 ];
-const SHIELD_MAX = 100;
 
 function newFlag(kind, name) {
-  return {
-    kind, name,
-    holder: null,            // faction id
-    shield: SHIELD_MAX,
-    holdMs: {},              // factionId -> ms held in current round
-    since: Date.now(),       // when current holder took it
-    sloganIdx: 0,
-  };
+  return { kind, name, holder: null, shield: SHIELD_MAX, holdMs: {}, since: Date.now(),
+           sloganIdx: 0, custom: null, contrib: {} }; // contrib: playerId -> clicks this round
 }
-
 const state = {
   world: newFlag('world', '世界王旗'),
   cities: CITIES.map((n) => newFlag('city', n)),
-  players: new Map(),      // ws -> {id, faction, clicks, lastClicks:[], boosts:{}, spent:0, paused:false}
-  history: [],             // settlements {kind,name,winner,at}
-  events: [],              // recent share-worthy events {text, at}
+  players: new Map(),
+  history: [],
+  events: [],
   seq: 0,
+  chat: {}, // factionId -> [{mid, pid, name, text, at, reports:Set, hidden}]
 };
+FACTIONS.forEach((f) => { state.chat[f.id] = []; });
+let midSeq = 0;
 
 function factionByRegion(region) {
-  // MVP: hash region string into a faction (production: IP geolocation -> region)
   let h = 0; const s = String(region || 'tw');
   for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
   return FACTIONS[h % FACTIONS.length].id;
 }
+function factionName(id) { const f = FACTIONS.find((x) => x.id === id); return f ? f.name : '無主'; }
+function pushEvent(text) { state.events.unshift({ text, at: Date.now(), seq: ++state.seq }); state.events = state.events.slice(0, 20); }
+function accrueHold(flag, now) { if (flag.holder) flag.holdMs[flag.holder] = (flag.holdMs[flag.holder] || 0) + (now - flag.since); flag.since = now; }
 
-function accrueHold(flag, now) {
-  if (flag.holder) {
-    flag.holdMs[flag.holder] = (flag.holdMs[flag.holder] || 0) + (now - flag.since);
-  }
-  flag.since = now;
-}
-
+const teamBoost = {}; const teamCooldown = {};
 function effectiveMultiplier(p, flag) {
-  // All boosts share the x1.75 ceiling; defense boost counts toward the same cap.
-  let m = 1;
-  const now = Date.now();
+  let m = 1; const now = Date.now();
   if (p.boosts.personal && p.boosts.personal.until > now) m *= p.boosts.personal.mult;
   if (p.boosts.defense && p.boosts.defense.until > now && flag.holder === p.faction) m *= 1.35;
   const team = teamBoost[p.faction];
   if (team && team.until > now) m *= 1.15;
   return Math.min(m, CEILING);
 }
-const teamBoost = {}; // factionId -> {until}
-const teamCooldown = {}; // factionId -> until
 
 function applyClick(p, target) {
   const now = Date.now();
-  // rate limit: max 8 clicks / rolling 1000ms
   p.lastClicks = p.lastClicks.filter((t) => now - t < 1000);
   if (p.lastClicks.length >= 8) return { ok: false, reason: 'rate' };
   p.lastClicks.push(now);
-
-  const flag = target === 'world' ? state.world : state.cities[parseInt(target.split(':')[1], 10)];
+  const flag = target === 'world' ? state.world : state.cities[parseInt(String(target).split(':')[1], 10)];
   if (!flag) return { ok: false, reason: 'target' };
   const power = effectiveMultiplier(p, flag);
   p.clicks += 1;
+  const ce = flag.contrib[p.id] || { n: 0, name: p.displayId, faction: p.faction };
+  ce.n += 1; ce.name = p.displayId; ce.faction = p.faction;
+  flag.contrib[p.id] = ce;
 
   if (!flag.holder) {
-    // unclaimed flag: first click claims it (10-second onboarding rule)
     flag.holder = p.faction; flag.shield = SHIELD_MAX; flag.since = now;
     pushEvent(`${factionName(p.faction)} 率先插旗，拿下${flag.name}！`);
   } else if (flag.holder === p.faction) {
-    flag.shield = Math.min(SHIELD_MAX, flag.shield + power); // defend
+    flag.shield = Math.min(SHIELD_MAX, flag.shield + power);
   } else {
-    // comeback window: faction that just lost this flag gets +10% base for 10 min (public rule)
     let dmg = power;
     if (flag.lastLoser === p.faction && now - (flag.lostAt || 0) < 10 * 60 * 1000) dmg *= 1.1;
     flag.shield -= dmg;
     if (flag.shield <= 0) {
       accrueHold(flag, now);
-      const prev = flag.holder;
-      flag.lastLoser = prev; flag.lostAt = now;
-      flag.holder = p.faction;
-      flag.shield = SHIELD_MAX;
-      flag.since = now;
+      flag.lastLoser = flag.holder; flag.lostAt = now;
+      flag.holder = p.faction; flag.shield = SHIELD_MAX; flag.since = now;
+      flag.custom = null; // new holder, slogan resets to preset
       pushEvent(`${factionName(p.faction)} 奪下了${flag.name}！`);
+      broadcastCapture(flag);
     }
   }
   return { ok: true };
 }
+function broadcastCapture(flag) {
+  const msg = JSON.stringify({ type: 'capture', name: flag.name, holder: flag.holder });
+  for (const ws of state.players.keys()) if (ws.readyState === 1) ws.send(msg);
+}
 
-function factionName(id) { const f = FACTIONS.find((x) => x.id === id); return f ? f.name : '無主'; }
-
-function pushEvent(text) {
-  state.events.unshift({ text, at: Date.now(), seq: ++state.seq });
-  state.events = state.events.slice(0, 20);
+function mvpOf(flag, winnerFaction) {
+  let best = null, bestN = 0;
+  for (const [pid, ce] of Object.entries(flag.contrib)) {
+    if (ce.faction === winnerFaction && ce.n > bestN) { bestN = ce.n; best = { name: ce.name, clicks: ce.n, pid }; }
+  }
+  return best;
 }
 
 function settle(flag, label) {
@@ -136,17 +133,23 @@ function settle(flag, label) {
   accrueHold(flag, now);
   let winner = null, best = -1;
   for (const [fid, ms] of Object.entries(flag.holdMs)) if (ms > best) { best = ms; winner = fid; }
-  const rec = { kind: flag.kind, name: flag.name, winner, holdMs: best > 0 ? best : 0, at: now, label };
+  const mvp = winner ? mvpOf(flag, winner) : null;
+  const rec = { kind: flag.kind, name: flag.name, winner, holdMs: best > 0 ? best : 0, at: now, label, mvp: mvp ? mvp.name : null };
   state.history.unshift(rec); state.history = state.history.slice(0, 50);
-  pushEvent(winner ? `${flag.name} 結算：${factionName(winner)} 稱王！` : `${flag.name} 結算：本輪無人持旗`);
-  flag.holdMs = {}; flag.since = now;
+  pushEvent(winner ? `${flag.name} 結算：${factionName(winner)} 稱王${mvp ? `，MVP 是 ${mvp.name}` : ''}！` : `${flag.name} 結算：本輪無人持旗`);
+  // titles: city MVP gets guardian title 7d (session), world MVP gets king title 24h
+  if (mvp) {
+    const pl = [...state.players.values()].find((x) => x.id === mvp.pid);
+    if (pl) {
+      if (flag.kind === 'world') pl.title = { text: '👑 王者', until: now + 24 * 3600 * 1000 };
+      else pl.title = { text: `🛡️ ${flag.name}守護者`, until: now + 7 * 24 * 3600 * 1000 };
+    }
+  }
+  flag.holdMs = {}; flag.since = now; flag.contrib = {};
   return rec;
 }
-
-// City settlement: every CITY_ROUND_MS
-setInterval(() => { state.cities.forEach((c) => settle(c, 'hourly')); broadcast(); }, CITY_ROUND_MS);
-
-// World settlement: daily 22:00 Asia/Taipei (or WORLD_ROUND_MS override for tests)
+let nextCityAt = Date.now() + CITY_ROUND_MS;
+setInterval(() => { state.cities.forEach((c) => settle(c, 'hourly')); nextCityAt = Date.now() + CITY_ROUND_MS; broadcast(); }, CITY_ROUND_MS);
 function msToNextTaipei2200() {
   const now = new Date();
   const taipei = new Date(now.toLocaleString('en-US', { timeZone: 'Asia/Taipei' }));
@@ -154,56 +157,27 @@ function msToNextTaipei2200() {
   if (taipei >= target) target.setDate(target.getDate() + 1);
   return target - taipei;
 }
+let nextWorldAt = 0;
 function scheduleWorld() {
   const wait = WORLD_ROUND_MS > 0 ? WORLD_ROUND_MS : msToNextTaipei2200();
+  nextWorldAt = Date.now() + wait;
   setTimeout(() => { settle(state.world, 'daily'); broadcast(); scheduleWorld(); }, wait);
 }
 scheduleWorld();
-
-// hold-time accrual ticker (so standings are live without clicks)
 setInterval(() => {
   const now = Date.now();
-  [state.world, ...state.cities].forEach((f) => {
-    if (f.holder) { f.holdMs[f.holder] = (f.holdMs[f.holder] || 0) + (now - f.since); f.since = now; }
-  });
+  [state.world, ...state.cities].forEach((f) => { if (f.holder) { f.holdMs[f.holder] = (f.holdMs[f.holder] || 0) + (now - f.since); f.since = now; } });
 }, 1000);
 
-function snapshot(forPlayer) {
-  const pub = (f) => ({
-    name: f.name, holder: f.holder, shield: Math.round(f.shield),
-    slogan: f.holder ? SLOGANS[f.sloganIdx % SLOGANS.length] : null,
-    hold: Object.entries(f.holdMs).sort((a, b) => b[1] - a[1]).map(([fid, ms]) => ({ faction: fid, sec: Math.round(ms / 1000) })),
-  });
-  const board = [...state.players.values()].reduce((acc, p) => {
-    acc[p.faction] = (acc[p.faction] || 0) + p.clicks; return acc;
-  }, {});
-  return {
-    type: 'state',
-    world: pub(state.world), cities: state.cities.map(pub),
-    factions: FACTIONS, board,
-    online: state.players.size,
-    events: state.events.slice(0, 8),
-    history: state.history.slice(0, 6),
-    paidEnabled: PAID_ENABLED,
-    you: forPlayer ? { faction: forPlayer.faction, clicks: forPlayer.clicks, spent: forPlayer.spent, paused: forPlayer.paused } : null,
-  };
-}
-
-function broadcast() {
-  for (const [ws, p] of state.players) {
-    if (ws.readyState === 1) ws.send(JSON.stringify(snapshot(p)));
-  }
-}
-setInterval(broadcast, 500);
-
-// ---- Paid effects (pre-wired, DISABLED until Paddle domain review passes) ----
+// ---- paid (pre-wired, DISABLED) ----
 const PRODUCTS = {
   rush1: { name: '王旗衝刺', priceUSD: 2.99, mult: 1.4, minutes: 15 },
   rush2: { name: '王者衝刺', priceUSD: 4.99, mult: 1.75, minutes: 10, autoGuard: true },
 };
-function handlePurchase(p, productId, txnId, seenTxns) {
+const seenTxns = new Set();
+function handlePurchase(p, productId, txnId) {
   if (!PAID_ENABLED) return { ok: false, reason: 'paid_disabled' };
-  if (seenTxns.has(txnId)) return { ok: false, reason: 'duplicate_txn' }; // idempotent fulfillment
+  if (seenTxns.has(txnId)) return { ok: false, reason: 'duplicate_txn' };
   const prod = PRODUCTS[productId];
   if (!prod) return { ok: false, reason: 'bad_product' };
   seenTxns.add(txnId);
@@ -213,28 +187,50 @@ function handlePurchase(p, productId, txnId, seenTxns) {
   p.spent += prod.priceUSD;
   return { ok: true };
 }
-const seenTxns = new Set();
-
-// Auto-guard: 1 click/sec, defense only, pauses while the player clicks manually
 setInterval(() => {
   if (!PAID_ENABLED) return;
   const now = Date.now();
   for (const p of state.players.values()) {
     if (p.boosts.autoGuard && p.boosts.autoGuard.until > now) {
       const manualRecent = p.lastClicks.some((t) => now - t < 1500);
-      if (!manualRecent && state.world.holder === p.faction) {
-        state.world.shield = Math.min(SHIELD_MAX, state.world.shield + 1);
-      }
+      if (!manualRecent && state.world.holder === p.faction) state.world.shield = Math.min(SHIELD_MAX, state.world.shield + 1);
     }
   }
 }, 1000);
 
-// ---- HTTP static + WS ----
+// ---- snapshot ----
+function snapshot(forPlayer) {
+  const pub = (f) => ({
+    name: f.name, holder: f.holder, shield: Math.round(f.shield),
+    slogan: f.custom ? f.custom.text : (f.holder ? SLOGANS[f.sloganIdx % SLOGANS.length] : null),
+    custom: !!f.custom,
+    hold: Object.entries(f.holdMs).sort((a, b) => b[1] - a[1]).map(([fid, ms]) => ({ faction: fid, sec: Math.round(ms / 1000) })),
+  });
+  const board = {};
+  for (const p of state.players.values()) board[p.faction] = (board[p.faction] || 0) + p.clicks;
+  const heroes = [...state.players.values()]
+    .sort((a, b) => b.clicks - a.clicks).slice(0, 5)
+    .map((p) => ({ name: p.displayId, faction: p.faction, clicks: p.clicks, title: p.title && p.title.until > Date.now() ? p.title.text : null }));
+  return {
+    type: 'state',
+    world: pub(state.world), cities: state.cities.map(pub),
+    factions: FACTIONS, board, heroes,
+    online: state.players.size,
+    events: state.events.slice(0, 8),
+    history: state.history.slice(0, 8),
+    chat: forPlayer ? state.chat[forPlayer.faction].filter((m) => !m.hidden).slice(-30).map((m) => ({ mid: m.mid, name: m.name, text: m.text, at: m.at })) : [],
+    paidEnabled: PAID_ENABLED, nextWorldAt, nextCityAt,
+    you: forPlayer ? { faction: forPlayer.faction, clicks: forPlayer.clicks, spent: forPlayer.spent, paused: forPlayer.paused, displayId: forPlayer.displayId, title: forPlayer.title && forPlayer.title.until > Date.now() ? forPlayer.title.text : null, mutedUntil: forPlayer.mutedUntil } : null,
+  };
+}
+function broadcast() { for (const [ws, p] of state.players) if (ws.readyState === 1) ws.send(JSON.stringify(snapshot(p))); }
+setInterval(broadcast, 500);
+
+// ---- HTTP + WS ----
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png' };
 const server = http.createServer((req, res) => {
   let file = req.url === '/' ? '/index.html' : req.url.split('?')[0];
   let fp = path.join(__dirname, 'public', file);
-  // PaaS flat-repo fallback: index.html may sit at repo root instead of public/
   if (!fs.existsSync(fp) && file === '/index.html') fp = path.join(__dirname, 'index.html');
   if (!fp.startsWith(__dirname) || !fs.existsSync(fp) || fs.statSync(fp).isDirectory()) { res.writeHead(404); return res.end('not found'); }
   res.writeHead(200, { 'Content-Type': MIME[path.extname(fp)] || 'application/octet-stream' });
@@ -243,31 +239,79 @@ const server = http.createServer((req, res) => {
 const wss = new WebSocketServer({ server });
 wss.on('connection', (ws, req) => {
   const region = (req.headers['cf-ipcountry'] || req.headers['x-region'] || 'tw').toString().toLowerCase();
-  const p = { id: Math.random().toString(36).slice(2, 9), faction: factionByRegion(region), clicks: 0, lastClicks: [], boosts: {}, spent: 0, paused: false };
+  const p = { id: Math.random().toString(36).slice(2, 10), faction: factionByRegion(region), clicks: 0, lastClicks: [], boosts: {}, spent: 0, paused: false,
+              displayId: '無名俠客', title: null, lastChatAt: 0, mutedUntil: 0, lastIdChange: 0, changedOnce: false };
   state.players.set(ws, p);
   ws.send(JSON.stringify(snapshot(p)));
   ws.on('message', (raw) => {
     let msg; try { msg = JSON.parse(raw); } catch { return; }
-    if (msg.type === 'click') { const r = applyClick(p, msg.target || 'world'); if (r.ok) broadcast(); }
-    else if (msg.type === 'slogan' && state.world.holder === p.faction && Number.isInteger(msg.idx)) { state.world.sloganIdx = msg.idx; broadcast(); }
-    else if (msg.type === 'setFaction' && !p.changedOnce && FACTIONS.some((f) => f.id === msg.faction)) { p.faction = msg.faction; p.changedOnce = true; ws.send(JSON.stringify(snapshot(p))); }
+    const now = Date.now();
+    if (msg.type === 'click') { if (applyClick(p, msg.target || 'world').ok) broadcast(); }
+    else if (msg.type === 'setId') {
+      const name = mask(String(msg.name || '').trim()).slice(0, 8);
+      if (!name || hasUrl(name) || isReservedId(name) || name.includes('*')) { ws.send(JSON.stringify({ type: 'notice', text: 'id_rejected' })); return; }
+      if ([...state.players.values()].some((x) => x !== p && x.title && x.title.until > now && x.displayId === name)) { ws.send(JSON.stringify({ type: 'notice', text: 'id_taken' })); return; }
+      if (p.lastIdChange && now - p.lastIdChange < 24 * 3600 * 1000 && p.displayId !== '無名俠客') { ws.send(JSON.stringify({ type: 'notice', text: 'id_cooldown' })); return; }
+      p.displayId = name; p.lastIdChange = now;
+      ws.send(JSON.stringify(snapshot(p))); broadcast();
+    }
+    else if (msg.type === 'slogan' && state.world.holder === p.faction && Number.isInteger(msg.idx)) { state.world.sloganIdx = msg.idx; state.world.custom = null; broadcast(); }
+    else if (msg.type === 'customSlogan' && state.world.holder === p.faction) {
+      const text = String(msg.text || '').trim().slice(0, 20);
+      if (!text || hasUrl(text)) { ws.send(JSON.stringify({ type: 'notice', text: 'slogan_rejected' })); return; }
+      const maskedText = mask(text);
+      state.world.custom = { text: maskedText, by: p.id, byName: p.displayId, reports: new Set(), sid: ++state.seq };
+      if (maskedText !== text) ws.send(JSON.stringify({ type: 'notice', text: 'masked' }));
+      pushEvent(`${factionName(p.faction)} 掛上新標語：「${state.world.custom.text}」`);
+      broadcast();
+    }
+    else if (msg.type === 'reportSlogan' && state.world.custom) {
+      if ((p.reportsToday || 0) >= 5) { ws.send(JSON.stringify({ type: 'notice', text: 'report_cap' })); return; }
+      p.reportsToday = (p.reportsToday || 0) + 1;
+      const c = state.world.custom;
+      if (!c.reports.has(p.id)) {
+        c.reports.add(p.id);
+        if (c.reports.size >= 3) { pushEvent('王旗標語遭檢舉下架，已換回預設標語'); state.world.custom = null; }
+        broadcast();
+      }
+    }
+    else if (msg.type === 'chat') {
+      if (now < p.mutedUntil) { ws.send(JSON.stringify({ type: 'notice', text: 'muted' })); return; }
+      if (now - p.lastChatAt < 10000) { ws.send(JSON.stringify({ type: 'notice', text: 'chat_slow' })); return; }
+      const text = String(msg.text || '').trim().slice(0, 40);
+      if (!text || hasUrl(text)) { ws.send(JSON.stringify({ type: 'notice', text: 'chat_rejected' })); return; }
+      p.lastChatAt = now;
+      if (mask(text) !== text) ws.send(JSON.stringify({ type: 'notice', text: 'masked' }));
+      const room = state.chat[p.faction];
+      room.push({ mid: ++midSeq, pid: p.id, name: p.displayId, text: mask(text), at: now, reports: new Set(), hidden: false });
+      while (room.length > 50) room.shift();
+      broadcast();
+    }
+    else if (msg.type === 'reportChat') {
+      if ((p.reportsToday || 0) >= 5) { ws.send(JSON.stringify({ type: 'notice', text: 'report_cap' })); return; }
+      p.reportsToday = (p.reportsToday || 0) + 1;
+      for (const room of Object.values(state.chat)) {
+        const m = room.find((x) => x.mid === msg.mid);
+        if (m && !m.reports.has(p.id)) {
+          m.reports.add(p.id);
+          if (m.reports.size >= 3) {
+            m.hidden = true;
+            const author = [...state.players.values()].find((x) => x.id === m.pid);
+            if (author) author.mutedUntil = now + 10 * 60 * 1000;
+          }
+          broadcast();
+        }
+      }
+    }
+    else if (msg.type === 'setFaction' && !p.changedOnce && FACTIONS.some((f) => f.id === msg.faction)) { p.faction = msg.faction; p.changedOnce = true; ws.send(JSON.stringify(snapshot(p))); broadcast(); }
     else if (msg.type === 'pauseBuy') { p.paused = !!msg.value; ws.send(JSON.stringify(snapshot(p))); }
     else if (msg.type === 'buy') {
       if (p.paused) { ws.send(JSON.stringify({ type: 'buyResult', ok: false, reason: 'self_paused' })); return; }
-      const r = handlePurchase(p, msg.product, msg.txn || '', seenTxns);
+      const r = handlePurchase(p, msg.product, msg.txn || '');
       ws.send(JSON.stringify({ type: 'buyResult', ...r }));
       broadcast();
     }
   });
   ws.on('close', () => state.players.delete(ws));
 });
-
-// Demo bots for LOCAL testing only (never in production: no fake players, trust red line)
-if (DEMO_BOTS) {
-  setInterval(() => {
-    const bot = { faction: FACTIONS[Math.floor(Math.random() * FACTIONS.length)].id, clicks: 0, lastClicks: [], boosts: {}, spent: 0 };
-    applyClick(bot, Math.random() < 0.7 ? 'world' : `city:${Math.floor(Math.random() * CITIES.length)}`);
-  }, 300);
-}
-
-server.listen(PORT, () => console.log(`KingFlag MVP on :${PORT} paid=${PAID_ENABLED} bots=${DEMO_BOTS}`));
+server.listen(PORT, () => console.log(`KingFlag v1.1 on :${PORT} paid=${PAID_ENABLED}`));
