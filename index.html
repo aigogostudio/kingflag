@@ -225,7 +225,7 @@ function connect(){
   ws.onopen=()=>{ if(myId) send({type:'setId',name:myId});
     const inv=new URLSearchParams(location.search).get('inv'); if(inv) send({type:'join',inv:inv}); };
   ws.onmessage=e=>{const m=JSON.parse(e.data);
-    if(m.type==='state'){S=m; render();}
+    if(m.type==='state'){S=m; scheduleRender();}
     else if(m.type==='capture'){ showFlash('🏴 '+fname(m.holder)+' 奪下了'+m.name+'！'); awardBadge('cap'); }
     else if(m.type==='notice'){ toast(m.text); }
   };
@@ -252,6 +252,28 @@ const WONDERS=[
 {name:'吉薩金字塔',bg:'#3d2c10',svg:'<svg viewBox="0 0 120 70"><circle cx="98" cy="14" r="8" fill="#f5b83d"/><path d="M8 66 L52 18 L96 66 Z" fill="#c8a24a"/><path d="M52 18 L96 66 L52 66 Z" fill="#a37f2e"/><path d="M66 66 L92 40 L118 66 Z" fill="#b8933f"/><rect x="0" y="64" width="120" height="6" fill="#8a6a1f"/></svg>'}
 ];
 function fmt(sec){return Math.floor(sec/60)+'分'+String(sec%60).padStart(2,'0')+'秒';}
+let renderQueued=false;
+function scheduleRender(){ if(renderQueued)return; renderQueued=true; requestAnimationFrame(()=>{ renderQueued=false; if(S)render(); }); }
+const sigCache={};
+function setHTML(id,html){ if(sigCache[id]!==html){ sigCache[id]=html; $(id).innerHTML=html; return true; } return false; }
+let cityEls=null;
+function renderCities(){
+  const box=$('cities');
+  if(!cityEls){
+    box.innerHTML=S.cities.map((c,i)=>{const wd=WONDERS[i];
+      return '<div class="city" style="background:linear-gradient(170deg,'+wd.bg+',#221b14 78%)"><div class="wonder">'+wd.svg+'</div><div class="wname">'+wd.name+'</div><b>'+c.name+'</b> <span class="cityflag">🚩</span><br><span class="cholder"></span><div class="shieldbar"><div class="cshield"></div></div><button data-city="'+i+'"></button></div>';}).join('');
+    cityEls=Array.prototype.slice.call(box.querySelectorAll('.city'));
+    box.querySelectorAll('[data-city]').forEach(b=>b.onpointerdown=(e)=>{ e.preventDefault(); tapFx(b.closest('.city'),e,b); send({type:'click',target:'city:'+b.dataset.city}); });
+  }
+  S.cities.forEach((c,i)=>{ const el=cityEls[i]; if(!el)return;
+    if(prevHolders[i]!==undefined&&prevHolders[i]!==c.holder){ el.classList.add('glow'); setTimeout(()=>el.classList.remove('glow'),1500); }
+    prevHolders[i]=c.holder;
+    const hs=el.querySelector('.cholder'); const txt=c.holder?fname(c.holder):'無主';
+    if(hs.textContent!==txt){ hs.textContent=txt; hs.style.color=fcolor(c.holder); }
+    el.querySelector('.cshield').style.width=c.shield+'%';
+    const btn=el.querySelector('button'); const bl=c.holder===myFaction?'守城':'攻城'; if(btn.textContent!==bl)btn.textContent=bl;
+  });
+}
 function render(){
   myFaction=S.you.faction;
   $('online').textContent=S.online;
@@ -282,24 +304,23 @@ function render(){
   const now=Date.now();
   if(w.holder===myFaction&&w.shield<=20){ $('dangerbar').style.display='block'; $('dangerbar').textContent='🚨 王旗危險！護盾只剩 '+w.shield+'，快回防！'; lastDangerAt=now; }
   else $('dangerbar').style.display='none';
-  $('cities').innerHTML=S.cities.map((c,i)=>{const wd=WONDERS[i];const glow=prevHolders[i]!==undefined&&prevHolders[i]!==c.holder;prevHolders[i]=c.holder;
-    return '<div class="city'+(glow?' glow':'')+'" style="background:linear-gradient(170deg,'+wd.bg+','+'#221b14 78%)"><div class="wonder">'+wd.svg+'</div><div class="wname">'+wd.name+'</div><b>'+c.name+'</b> <span class="cityflag">🚩</span><br><span style="color:'+fcolor(c.holder)+'">'+(c.holder?fname(c.holder):'無主')+'</span><div class="shieldbar"><div style="width:'+c.shield+'%"></div></div><button data-city="'+i+'">'+(c.holder===myFaction?'守城':'攻城')+'</button></div>';}).join('');
-  document.querySelectorAll('[data-city]').forEach(b=>b.onpointerdown=(e)=>{ e.preventDefault(); tapFx(b.closest('.city'),e,b); send({type:'click',target:'city:'+b.dataset.city}); });
-  $('holdBoard').innerHTML=(w.hold.length?w.hold:[]).map(h=>'<li><span style="color:'+fcolor(h.faction)+'">●</span> '+fname(h.faction)+' — '+fmt(h.sec)+'</li>').join('')||'<li>尚無</li>';
-  $('heroes').innerHTML=S.heroes.map(h=>'<li>'+(h.title?h.title+' ':'')+'<b>'+escapeHtml(h.name)+'</b>（<span style="color:'+fcolor(h.faction)+'">'+fname(h.faction)+'</span>）'+h.clicks+' 點</li>').join('')||'<li>尚無</li>';
-  $('events').innerHTML=S.events.map(e=>'<li>'+escapeHtml(e.text)+'</li>').join('')||'<li>尚無戰況</li>';
-  $('history').innerHTML=S.history.map(h=>'<li>'+h.name+'：'+(h.winner?fname(h.winner):'無人')+(h.mvp?'・MVP '+escapeHtml(h.mvp):'')+'</li>').join('')||'<li>尚無結算</li>';
+  renderCities();
+  setHTML('holdBoard',(w.hold.length?w.hold:[]).map(h=>'<li><span style="color:'+fcolor(h.faction)+'">●</span> '+fname(h.faction)+' — '+fmt(h.sec)+'</li>').join('')||'<li>尚無</li>');
+  setHTML('heroes',S.heroes.map(h=>'<li>'+(h.title?h.title+' ':'')+'<b>'+escapeHtml(h.name)+'</b>（<span style="color:'+fcolor(h.faction)+'">'+fname(h.faction)+'</span>）'+h.clicks+' 點</li>').join('')||'<li>尚無</li>');
+  setHTML('events',S.events.map(e=>'<li>'+escapeHtml(e.text)+'</li>').join('')||'<li>尚無戰況</li>');
+  setHTML('history',S.history.map(h=>'<li>'+h.name+'：'+(h.winner?fname(h.winner):'無人')+(h.mvp?'・MVP '+escapeHtml(h.mvp):'')+'</li>').join('')||'<li>尚無結算</li>');
   $('allyLine').textContent='｜本週盟友：'+fname(S.you.ally);
-  $('assists').innerHTML=(S.assists||[]).map(a=>'<li>'+escapeHtml(a.name)+'（'+fname(a.faction)+'）邀來 '+a.count+' 位援軍</li>').join('')||'<li>尚無</li>';
-  const sw=$('switchZone');
-  if(!S.you.switched){ if(S.you.clicks>=1000){ sw.innerHTML='<b>🔄 換陣營</b>（貢獻 '+S.you.clicks+'，換營後貢獻折半、公開紀錄）<br><select id="swSel">'+S.factions.filter(f=>f.id!==myFaction).map(f=>'<option value="'+f.id+'">'+f.name+'</option>').join('')+'</select> <button class="mini" id="swBtn">確定換營</button>';
-    const b=$('swBtn'); if(b) b.onclick=()=>send({type:'switchFaction',faction:$('swSel').value}); }
-    else sw.innerHTML='<span class="me">🔄 換陣營：貢獻滿 1,000 點解鎖（目前 '+S.you.clicks+'）</span>'; }
-  else sw.innerHTML='<span class="me">🔄 已換過陣營</span>';
+  setHTML('assists',(S.assists||[]).map(a=>'<li>'+escapeHtml(a.name)+'（'+fname(a.faction)+'）邀來 '+a.count+' 位援軍</li>').join('')||'<li>尚無</li>');
+  let swHtml;
+  if(!S.you.switched){ if(S.you.clicks>=1000){ swHtml='<b>🔄 換陣營</b>（貢獻 '+S.you.clicks+'，換營後貢獻折半、公開紀錄）<br><select id="swSel">'+S.factions.filter(f=>f.id!==myFaction).map(f=>'<option value="'+f.id+'">'+f.name+'</option>').join('')+'</select> <button class="mini" id="swBtn">確定換營</button>'; }
+    else swHtml='<span class="me">🔄 換陣營：貢獻滿 1,000 點解鎖（目前 '+S.you.clicks+'）</span>'; }
+  else swHtml='<span class="me">🔄 已換過陣營</span>';
+  if(setHTML('switchZone',swHtml)){ const b=$('swBtn'); if(b) b.onclick=()=>send({type:'switchFaction',faction:$('swSel').value}); }
   const msgs=chatScope==='ally'?(S.chatAlly||[]):S.chat;
-  $('chatlog').innerHTML=msgs.map(m=>'<div><b>'+escapeHtml(m.name)+'</b>：'+escapeHtml(m.text)+'<span class="rep" data-rep="'+m.mid+'">檢舉</span></div>').join('');
-  $('chatlog').scrollTop=$('chatlog').scrollHeight;
-  document.querySelectorAll('[data-rep]').forEach(el=>el.onclick=()=>send({type:'reportChat',mid:+el.dataset.rep}));
+  if(setHTML('chatlog',msgs.map(m=>'<div><b>'+escapeHtml(m.name)+'</b>：'+escapeHtml(m.text)+'<span class="rep" data-rep="'+m.mid+'">檢舉</span></div>').join(''))){
+    $('chatlog').scrollTop=$('chatlog').scrollHeight;
+    document.querySelectorAll('[data-rep]').forEach(el=>el.onclick=()=>send({type:'reportChat',mid:+el.dataset.rep}));
+  }
   renderBadges();
 }
 function awardBadgeSilent(b){ const list=badges(); if(!list.includes(b)){ list.push(b); try{localStorage.setItem('kf_badges',JSON.stringify(list));}catch(e){} } }
