@@ -172,7 +172,9 @@
 
 <div class="cols">
   <div class="panel"><h3>⚡ <span data-i="shopT">加成（付費功能）</span></h3>
-    <div style="font-size:13px;color:var(--muted)" data-i="shopNote">免費版先行中。付費加成（直購限時效果、不賣代幣）審查通過後開放：所有加成共用 ×1.75 封頂、不疊加，人多永遠打得贏錢多。</div></div>
+    <div style="font-size:13px;color:var(--muted)" data-i="shopNote" id="shopNote">免費版先行中。付費加成（直購限時效果、不賣代幣）審查通過後開放：所有加成共用 ×1.75 封頂、不疊加，人多永遠打得贏錢多。</div>
+    <div id="shopZone"></div>
+    <div id="boostLine" style="font-size:13px;color:var(--gold);margin-top:6px"></div></div>
   <div class="panel"><h3>📜 <span data-i="rulesT">公開規則（不偷調）</span></h3>
     <ul>
       <li data-i="r1">手動點擊上限 8 下／秒，伺服器計算</li>
@@ -199,6 +201,7 @@
 <div id="toast"></div>
 <canvas id="card" width="1080" height="1080" style="display:none"></canvas>
 
+<script src="https://cdn.paddle.com/paddle.js/v2/paddle.js"></script>
 <script>
 const $=id=>document.getElementById(id);
 const I18N={
@@ -322,7 +325,31 @@ function render(){
     $('chatlog').scrollTop=$('chatlog').scrollHeight;
     document.querySelectorAll('[data-rep]').forEach(el=>el.onclick=()=>send({type:'reportChat',mid:+el.dataset.rep}));
   }
+  renderShop();
   renderBadges();
+}
+let paddleReady=false;
+function renderShop(){
+  const z=$('shopZone'); if(!z) return;
+  if(S.paddle){
+    $('shopNote').textContent='付費已開放：直購限時效果、不賣代幣；所有加成共用 ×1.75 封頂、不疊加。付款由 Paddle 安全處理，效果在付款完成後幾秒內生效。';
+    if(!z.dataset.built){ z.dataset.built='1';
+      z.innerHTML='<button class="share" style="margin:6px 4px" id="buyRush1">⚡ 王旗衝刺 US$2.99<br><span style="font-size:12px">點擊 ×1.4・15 分鐘</span></button>'+
+                  '<button class="share" style="margin:6px 4px" id="buyRush2">👑 王者衝刺 US$4.99<br><span style="font-size:12px">點擊 ×1.75・10 分鐘＋自動守旗 30 分鐘</span></button>';
+      $('buyRush1').onclick=()=>openCheckout('rush1');
+      $('buyRush2').onclick=()=>openCheckout('rush2');
+    }
+    if(window.Paddle&&!paddleReady){ paddleReady=true; try{ Paddle.Initialize({token:S.paddle.token, eventCallback:function(ev){ if(ev&&ev.name==='checkout.completed'){ toast('✅ 購買完成！加成將在幾秒內生效'); } }}); }catch(e){} }
+  }
+  const b=(S.you&&S.you.boosts)||{}; let line='';
+  if(b.personal) line+='⚡ 衝刺生效中：點擊 ×'+b.personal.mult+'（剩 '+Math.max(1,Math.ceil((b.personal.until-Date.now())/60000))+' 分） ';
+  if(b.autoGuard) line+='🛡️ 自動守旗中（剩 '+Math.max(1,Math.ceil((b.autoGuard.until-Date.now())/60000))+' 分）';
+  $('boostLine').textContent=line;
+}
+function openCheckout(which){
+  if(!window.Paddle||!S.paddle){ toast('結帳載入中，請稍候再試'); return; }
+  const priceId=S.paddle.prices[which]; if(!priceId){ toast('商品設定中，請稍候'); return; }
+  try{ Paddle.Checkout.open({ items:[{priceId:priceId,quantity:1}], customData:{token:myToken,product:which} }); }catch(e){ toast('結帳開啟失敗，請再試一次'); }
 }
 function awardBadgeSilent(b){ const list=badges(); if(!list.includes(b)){ list.push(b); try{localStorage.setItem('kf_badges',JSON.stringify(list));}catch(e){} } }
 function escapeHtml(s){return String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}

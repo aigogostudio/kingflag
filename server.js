@@ -13,11 +13,15 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 const { mask, hasUrl, isReservedId } = require('./filter');
 
 const PORT = process.env.PORT || 8080;
 const PAID_ENABLED = process.env.PAID_ENABLED === '1';
+const PADDLE_CLIENT_TOKEN = process.env.PADDLE_CLIENT_TOKEN || '';
+const PADDLE_WEBHOOK_SECRET = process.env.PADDLE_WEBHOOK_SECRET || '';
+const PADDLE_PRICES = { rush1: process.env.PADDLE_PRICE_RUSH1 || '', rush2: process.env.PADDLE_PRICE_RUSH2 || '' };
 const WORLD_ROUND_MS = parseInt(process.env.WORLD_ROUND_MS || '0', 10);
 const CITY_ROUND_MS = parseInt(process.env.CITY_ROUND_MS || String(60 * 60 * 1000), 10);
 const CEILING = 1.75;
@@ -221,8 +225,7 @@ const PRODUCTS = {
   rush2: { name: '王者衝刺', priceUSD: 4.99, mult: 1.75, minutes: 10, autoGuard: true },
 };
 const seenTxns = new Set();
-function handlePurchase(p, productId, txnId) {
-  if (!PAID_ENABLED) return { ok: false, reason: 'paid_disabled' };
+function applyBoost(p, productId, txnId) {
   if (seenTxns.has(txnId)) return { ok: false, reason: 'duplicate_txn' };
   const prod = PRODUCTS[productId];
   if (!prod) return { ok: false, reason: 'bad_product' };
@@ -232,6 +235,23 @@ function handlePurchase(p, productId, txnId) {
   if (prod.autoGuard) p.boosts.autoGuard = { until: now + 30 * 60 * 1000 };
   p.spent += prod.priceUSD;
   return { ok: true };
+}
+// Legacy in-game "buy" message never grants anything by itself: real grants
+// only come from a signature-verified Paddle webhook (below).
+function handlePurchase(p, productId, txnId) {
+  if (!PAID_ENABLED) return { ok: false, reason: 'paid_disabled' };
+  return { ok: false, reason: 'checkout_required' };
+}
+const pendingBoosts = new Map(); // token -> [{productId, txnId, at}] bought while offline
+function grantPurchase(token, productId, txnId) {
+  if (seenTxns.has(txnId)) return 'duplicate';
+  for (const pl of state.players.values()) {
+    if (pl.token && pl.token === token) { const r = applyBoost(pl, productId, txnId); if (r.ok) broadcast(); return r.ok ? 'applied' : r.reason; }
+  }
+  const list = pendingBoosts.get(token) || [];
+  list.push({ productId, txnId, at: Date.now() });
+  pendingBoosts.set(token, list);
+  return 'queued';
 }
 setInterval(() => {
   if (!PAID_ENABLED) return;
@@ -268,7 +288,9 @@ function snapshot(forPlayer) {
     chatAlly: forPlayer ? (state.chat[allyRoomKey(forPlayer.faction)] || []).filter((m) => !m.hidden).slice(-30).map((m) => ({ mid: m.mid, name: m.name, text: m.text, at: m.at })) : [],
     assists: Object.values(assists).sort((a, b) => b.count - a.count).slice(0, 5),
     paidEnabled: PAID_ENABLED, nextWorldAt, nextCityAt,
-    you: forPlayer ? { faction: forPlayer.faction, clicks: forPlayer.clicks, spent: forPlayer.spent, paused: forPlayer.paused, displayId: forPlayer.displayId, tag: forPlayer.tag || '', geo: forPlayer.geo ? { cc: forPlayer.geo.cc, city: forPlayer.geo.city } : null, ally: allyOf(forPlayer.faction), switched: !!forPlayer.switched, myAssists: (assists[forPlayer.faction + ':' + forPlayer.displayId] || {}).count || 0, title: forPlayer.title && forPlayer.title.until > Date.now() ? forPlayer.title.text : null, mutedUntil: forPlayer.mutedUntil } : null,
+    paddle: PAID_ENABLED && PADDLE_CLIENT_TOKEN ? { token: PADDLE_CLIENT_TOKEN, prices: PADDLE_PRICES } : null,
+    you: forPlayer ? { faction: forPlayer.faction, clicks: forPlayer.clicks, spent: forPlayer.spent, paused: forPlayer.paused, displayId: forPlayer.displayId, tag: forPlayer.tag || '', geo: forPlayer.geo ? { cc: forPlayer.geo.cc, city: forPlayer.geo.city } : null, ally: allyOf(forPlayer.faction), switched: !!forPlayer.switched, myAssists: (assists[forPlayer.faction + ':' + forPlayer.displayId] || {}).count || 0, title: forPlayer.title && forPlayer.title.until > Date.now() ? forPlayer.title.text : null, mutedUntil: forPlayer.mutedUntil,
+      boosts: { personal: forPlayer.boosts.personal && forPlayer.boosts.personal.until > Date.now() ? { mult: forPlayer.boosts.personal.mult, until: forPlayer.boosts.personal.until } : null, autoGuard: forPlayer.boosts.autoGuard && forPlayer.boosts.autoGuard.until > Date.now() ? { until: forPlayer.boosts.autoGuard.until } : null } } : null,
   };
 }
 function broadcast() { for (const [ws, p] of state.players) if (ws.readyState === 1) ws.send(JSON.stringify(snapshot(p))); }
@@ -277,6 +299,29 @@ setInterval(broadcast, 500);
 // ---- HTTP + WS ----
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png' };
 const server = http.createServer((req, res) => {
+  if (req.method === 'POST' && req.url.split('?')[0] === '/webhook/paddle') {
+    let raw = '';
+    req.on('data', (d) => { raw += d; if (raw.length > 1e6) req.destroy(); });
+    req.on('end', () => {
+      try {
+        const sig = String(req.headers['paddle-signature'] || '');
+        const parts = {};
+        sig.split(';').forEach((kv) => { const i = kv.indexOf('='); if (i > 0) parts[kv.slice(0, i).trim()] = kv.slice(i + 1).trim(); });
+        const expect = PADDLE_WEBHOOK_SECRET ? crypto.createHmac('sha256', PADDLE_WEBHOOK_SECRET).update(`${parts.ts}:${raw}`).digest('hex') : '';
+        if (!PADDLE_WEBHOOK_SECRET || !parts.ts || expect !== parts.h1) { res.writeHead(400); return res.end('bad signature'); }
+        const ev = JSON.parse(raw);
+        if (ev.event_type === 'transaction.completed') {
+          const data = ev.data || {};
+          const cd = data.custom_data || {};
+          const priceId = data.items && data.items[0] && data.items[0].price && data.items[0].price.id;
+          const productId = Object.keys(PADDLE_PRICES).find((k) => PADDLE_PRICES[k] && PADDLE_PRICES[k] === priceId) || cd.product;
+          if (cd.token && productId) console.log('paddle grant:', grantPurchase(cd.token, productId, data.id), productId, data.id);
+        }
+        res.writeHead(200); res.end('ok');
+      } catch (e) { res.writeHead(400); res.end('error'); }
+    });
+    return;
+  }
   let file = req.url === '/' ? '/index.html' : req.url.split('?')[0];
   let fp = path.join(__dirname, 'public', file);
   if (!fs.existsSync(fp)) fp = path.join(__dirname, file);
@@ -316,6 +361,21 @@ wss.on('connection', async (ws, req) => {
               switched: restored ? !!restored.switched : false, token: token, restored: !!restored,
               geo: geo, tag: restored && restored.tag ? restored.tag : geoTag(geo) };
   saveSession(p);
+  // Apply any boost this player bought while offline (remaining time only).
+  if (token && pendingBoosts.has(token)) {
+    const list = pendingBoosts.get(token); pendingBoosts.delete(token);
+    for (const pb of list) {
+      const prod = PRODUCTS[pb.productId]; if (!prod || seenTxns.has(pb.txnId)) continue;
+      const elapsed = Date.now() - pb.at;
+      const remainMs = prod.minutes * 60 * 1000 - elapsed;
+      if (remainMs <= 5000) continue;
+      seenTxns.add(pb.txnId);
+      p.boosts.personal = { mult: prod.mult, until: Date.now() + remainMs };
+      const guardRemain = 30 * 60 * 1000 - elapsed;
+      if (prod.autoGuard && guardRemain > 5000) p.boosts.autoGuard = { until: Date.now() + guardRemain };
+      p.spent += prod.priceUSD;
+    }
+  }
   state.players.set(ws, p);
   ws.send(JSON.stringify(snapshot(p)));
   ws.on('message', (raw) => {
