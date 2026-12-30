@@ -72,6 +72,12 @@ function allyOf(fid) {
 }
 function allyRoomKey(fid) { const a = allyOf(fid); return 'ally:' + [fid, a].sort().join('+'); }
 const assists = {}; // inviterKey -> {name, faction, count} (resets on server restart; daily board by design)
+// Sticky sessions: faction/ID/contribution belong to the player's browser
+// token, not to one socket — a reconnect must never re-roll a faction
+// mid-game (Lin's ruling, 2026-12-30: once you are in, your faction is fixed).
+const sessions = new Map(); // token -> {faction, displayId, clicks, switched, tag, lastSeen}
+const SESSION_TTL = 24 * 3600 * 1000;
+function saveSession(p) { if (p.token) sessions.set(p.token, { faction: p.faction, displayId: p.displayId, clicks: p.clicks, switched: !!p.switched, tag: p.tag, lastSeen: Date.now() }); }
 const HOMETOWNS = ['台北','新北','基隆','桃園','新竹','苗栗','台中','彰化','南投','雲林','嘉義','台南','高雄','屏東','宜蘭','花蓮','台東','澎湖','金門','馬祖','Tokyo','Osaka','Seoul','Busan','Bangkok','Singapore','Hong Kong','New York','Los Angeles','London','Paris','Berlin','Madrid','Sydney','Toronto','北京','上海','广州','深圳','香港','澳门'];
 let midSeq = 0;
 
@@ -284,23 +290,32 @@ wss.on('connection', async (ws, req) => {
   const clientIp = (req.headers['x-forwarded-for'] || '').toString().split(',')[0].trim() || (req.socket && req.socket.remoteAddress) || '';
   let geo = null;
   let faction;
-  if (headerRegion) { faction = factionByRegion(headerRegion); geo = { cc: headerRegion, city: '', country: '' }; }
+  const token = (() => { try { return new URL(req.url, 'http://x').searchParams.get('t') || ''; } catch { return ''; } })().replace(/[^a-zA-Z0-9]/g, '').slice(0, 32);
+  const savedSession = token ? sessions.get(token) : null;
+  const restored = savedSession && Date.now() - savedSession.lastSeen < SESSION_TTL ? savedSession : null;
+  if (restored) {
+    faction = restored.faction;
+    geo = await lookupGeo(clientIp).catch(() => null);
+  } else if (headerRegion) { faction = factionByRegion(headerRegion); geo = { cc: headerRegion, city: '', country: '' }; }
   else {
     geo = await lookupGeo(clientIp).catch(() => null);
     faction = geo && geo.cc ? factionByRegion(geo.cc) : balancedFaction();
   }
-  // Overload guard (all paths): a launch audience concentrated in one country
-  // would all land in one faction and have nobody to fight. If the assigned
-  // faction is already crowded (> average + 1 online), rebalance to smallest.
-  {
+  // Overload guard (new players only — a returning player's faction is fixed):
+  // a launch audience concentrated in one country would all land in one
+  // faction and have nobody to fight. If the assigned faction is already
+  // crowded (> average + 1 online), rebalance to smallest.
+  if (!restored) {
     const counts = {}; FACTIONS.forEach((f) => { counts[f.id] = 0; });
     for (const pl of state.players.values()) counts[pl.faction] = (counts[pl.faction] || 0) + 1;
     const avg = state.players.size / FACTIONS.length;
     if (counts[faction] > avg + 1) faction = balancedFaction();
   }
-  const p = { id: Math.random().toString(36).slice(2, 10), faction: faction, clicks: 0, lastClicks: [], boosts: {}, spent: 0, paused: false,
-              displayId: '無名俠客', title: null, lastChatAt: 0, mutedUntil: 0, lastIdChange: 0, changedOnce: false,
-              geo: geo, tag: geoTag(geo) };
+  const p = { id: Math.random().toString(36).slice(2, 10), faction: faction, clicks: restored ? restored.clicks : 0, lastClicks: [], boosts: {}, spent: 0, paused: false,
+              displayId: restored ? restored.displayId : '無名俠客', title: null, lastChatAt: 0, mutedUntil: 0, lastIdChange: 0, changedOnce: false,
+              switched: restored ? !!restored.switched : false, token: token, restored: !!restored,
+              geo: geo, tag: restored && restored.tag ? restored.tag : geoTag(geo) };
+  saveSession(p);
   state.players.set(ws, p);
   ws.send(JSON.stringify(snapshot(p)));
   ws.on('message', (raw) => {
@@ -365,10 +380,10 @@ wss.on('connection', async (ws, req) => {
         }
       }
     }
-    else if (msg.type === 'join' && msg.inv && !p.joinedViaInv) {
+    else if (msg.type === 'join' && msg.inv && !p.joinedViaInv && !p.restored) {
       const [invFaction, invName] = String(msg.inv).split(':');
       if (FACTIONS.some((f) => f.id === invFaction) && invName) {
-        p.joinedViaInv = true; p.faction = invFaction;
+        p.joinedViaInv = true; p.faction = invFaction; saveSession(p);
         const key = invFaction + ':' + invName;
         if (!assists[key]) assists[key] = { name: invName, faction: invFaction, count: 0 };
         assists[key].count += 1;
@@ -394,6 +409,6 @@ wss.on('connection', async (ws, req) => {
       broadcast();
     }
   });
-  ws.on('close', () => state.players.delete(ws));
+  ws.on('close', () => { saveSession(p); state.players.delete(ws); });
 });
 server.listen(PORT, () => console.log(`KingFlag v1.1 on :${PORT} paid=${PAID_ENABLED}`));
