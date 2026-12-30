@@ -43,7 +43,20 @@
   <h1>🏴 大王旗 KING OF THE HILL</h1>
   <div class="sub">全世界搶一面旗 — 點它，它就是你們的｜世界旗每日 22:00 結算・城市旗每小時結算｜在線 <span id="online">-</span> 人</div>
   <div class="me" id="me">連線中…</div>
+  <button id="howBtn" style="margin-top:8px;background:#3a2e1c;color:var(--gold);border:1px solid var(--gold);padding:8px 18px;border-radius:9px;font-size:15px;font-weight:700;cursor:pointer">❓ 怎麼玩（10 秒看懂）</button>
 </header>
+
+<div id="howto" style="display:none;position:fixed;inset:0;background:rgba(10,8,5,.88);z-index:50;overflow:auto">
+  <div style="max-width:520px;margin:6vh auto;background:var(--card);border:1px solid var(--gold);border-radius:16px;padding:22px 20px;text-align:left">
+    <h2 style="color:var(--gold);margin:0 0 12px;text-align:center">怎麼玩？10 秒看懂</h2>
+    <p style="font-size:17px;line-height:1.75;margin:8px 0">① <b>你已經有陣營了</b>——進來就自動分好，看頁面上方「你的陣營」。</p>
+    <p style="font-size:17px;line-height:1.75;margin:8px 0">② <b>點大旗！</b>旗不是你們的 → 一直點，把它<b>搶過來</b>；旗是你們的 → 點它<b>守住</b>，別讓人搶走。</p>
+    <p style="font-size:17px;line-height:1.75;margin:8px 0">③ <b>守越久越贏</b>：世界王旗每天晚上 <b>22:00</b> 結算，守旗總時間最長的陣營稱王；下面 6 面<b>城市旗每小時</b>結算一次，人少也有機會贏。</p>
+    <p style="font-size:17px;line-height:1.75;margin:8px 0">④ <b>人多就是力量</b>：按「生成戰報卡」把戰況丟到 Threads，叫你那一軍的人來幫忙——人越多，點得越快。</p>
+    <p style="font-size:14px;color:var(--muted);line-height:1.6;margin:8px 0">小規則：每秒最多點 8 下（伺服器算，防機器人）；剛被奪旗的陣營 10 分鐘內反攻 +10%，所以被搶了別放棄，馬上打回去！</p>
+    <button id="howClose" style="display:block;width:100%;margin-top:14px;padding:16px;font-size:20px;font-weight:800;color:#1a1206;background:linear-gradient(180deg,#ffd873,var(--gold));border:0;border-radius:12px;cursor:pointer">⚔️ 知道了，開打！</button>
+  </div>
+</div>
 
 <section class="flagzone">
   <div class="flag" id="wflag">🏴</div>
@@ -149,6 +162,14 @@ $('shareBtn').onclick=()=>{
     else{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='kingflag-war-report.png';a.click();}
   });
 };
+// How-to guide: auto-show on first visit, reopenable anytime
+const how=$('howto');
+function openHow(){how.style.display='block';}
+function closeHow(){how.style.display='none';try{localStorage.setItem('kf_seen','1');}catch(e){}}
+$('howBtn').onclick=openHow;
+$('howClose').onclick=closeHow;
+how.addEventListener('click',e=>{if(e.target===how)closeHow();});
+try{ if(!localStorage.getItem('kf_seen')) openHow(); }catch(e){ openHow(); }
 connect();
 </script>
 </body>
