@@ -49,6 +49,41 @@
   #chatlog div{margin:3px 0;text-align:left;word-break:break-all}
   #chatlog .rep{color:#8a7a5c;cursor:pointer;font-size:11px;margin-left:6px}
   .badge{display:inline-block;background:#3a2e1c;border:1px solid var(--gold);color:var(--gold);border-radius:20px;padding:3px 10px;font-size:12px;margin:2px}
+
+  /* === v1.2 visual: 黃金大纛 + 六大奇觀 === */
+  .stage{position:relative;height:300px;display:flex;align-items:flex-end;justify-content:center}
+  .halo{position:absolute;bottom:6px;left:50%;width:230px;height:230px;margin-left:-115px;border-radius:50%;
+    background:conic-gradient(from 0deg,transparent 0 12deg,rgba(245,184,61,.5) 12deg 20deg,transparent 20deg 45deg,rgba(245,184,61,.5) 45deg 55deg,transparent 55deg 90deg,rgba(245,184,61,.5) 90deg 100deg,transparent 100deg 140deg,rgba(245,184,61,.5) 140deg 150deg,transparent 150deg 200deg,rgba(245,184,61,.5) 200deg 212deg,transparent 212deg 260deg,rgba(245,184,61,.5) 260deg 270deg,transparent 270deg 320deg,rgba(245,184,61,.5) 320deg 330deg,transparent 330deg);
+    animation:spin 26s linear infinite;opacity:.8}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .steps{position:absolute;bottom:0;left:50%;transform:translateX(-50%);width:210px}
+  .steps div{margin:0 auto;height:11px;background:linear-gradient(180deg,#ffe9a8,#b98a24);border:1px solid #6e5212;border-radius:3px}
+  .steps div:nth-child(1){width:80px}.steps div:nth-child(2){width:130px}.steps div:nth-child(3){width:180px}
+  .pole{position:absolute;bottom:30px;left:50%;width:7px;height:238px;margin-left:-3px;background:linear-gradient(90deg,#8a6a1f,#ffe9a8,#8a6a1f);border-radius:4px}
+  .pole::before{content:'●';position:absolute;top:-20px;left:50%;transform:translateX(-50%);color:var(--gold);font-size:19px;text-shadow:0 0 12px var(--gold)}
+  .banner{position:absolute;bottom:52px;left:50%;transform:translateX(-50%);width:118px;height:196px;border-radius:8px 8px 12px 12px;
+    background:linear-gradient(160deg,#ffe9a8 0%,#f5b83d 45%,#c8891a 100%);border:3px solid #7a5410;
+    box-shadow:0 0 34px rgba(245,184,61,.55),inset 0 0 24px rgba(122,84,16,.45);
+    display:flex;align-items:center;justify-content:center;animation:bannerwave 2.6s ease-in-out infinite;transform-origin:top center}
+  @keyframes bannerwave{0%,100%{transform:translateX(-50%) rotate(-1.3deg)}50%{transform:translateX(-50%) rotate(1.3deg)}}
+  .banner .dragon{font-size:88px;font-weight:900;color:#8a1414;text-shadow:0 2px 0 #ffe9a8,0 0 18px rgba(138,20,20,.35);font-family:"PingFang TC","Microsoft JhengHei",serif;line-height:1}
+  .banner.noholder{filter:grayscale(.55) brightness(.82)}
+  .ribbon{position:absolute;bottom:196px;width:15px;height:64px;border-radius:8px;opacity:.92;transition:background 0.6s;animation:ribbonsway 2.2s ease-in-out infinite;transform-origin:top center}
+  .ribbon.l{left:calc(50% - 84px)}.ribbon.r{left:calc(50% + 69px);animation-delay:-1.1s}
+  @keyframes ribbonsway{0%,100%{transform:rotate(7deg)}50%{transform:rotate(-7deg)}}
+  .pillar{position:absolute;bottom:0;left:50%;width:120px;height:100%;margin-left:-60px;pointer-events:none;opacity:0;
+    background:linear-gradient(180deg,rgba(255,240,190,0) 0%,rgba(255,240,190,.75) 55%,rgba(255,240,190,.95) 100%)}
+  .pillar.on{animation:pillarup 1.5s ease-out forwards}
+  @keyframes pillarup{0%{opacity:0;transform:scaleY(.2);transform-origin:bottom}25%{opacity:1}100%{opacity:0;transform:scaleY(1);transform-origin:bottom}}
+  .sparkle{position:absolute;color:#ffe9a8;pointer-events:none;animation:sparklefly 1.6s ease-out forwards;text-shadow:0 0 8px var(--gold)}
+  @keyframes sparklefly{from{opacity:1;transform:translateY(0) scale(1)}to{opacity:0;transform:translateY(-90px) scale(.4)}}
+  .reduce .halo,.reduce .banner,.reduce .ribbon{animation:none}
+  .wonder{height:74px;display:flex;align-items:flex-end;justify-content:center}
+  .wonder svg{height:70px;filter:drop-shadow(0 3px 6px rgba(0,0,0,.5))}
+  .city{position:relative;overflow:hidden;transition:box-shadow .4s}
+  .city .wname{font-size:12px;color:var(--gold);letter-spacing:1px}
+  .city.glow{box-shadow:0 0 22px rgba(245,184,61,.85);border-color:var(--gold)}
+  .cityflag{display:inline-block;font-size:26px;animation:wave 1.9s ease-in-out infinite;transform-origin:bottom center}
   #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#000d;border:1px solid var(--gold);color:var(--gold);padding:10px 18px;border-radius:10px;font-size:14px;display:none;z-index:70}
 </style>
 </head>
@@ -70,7 +105,14 @@
 <div id="dangerbar"></div>
 
 <section class="flagzone" id="worldzone">
-  <div class="flag" id="wflag">🏴</div>
+  <div class="stage">
+    <div class="halo"></div>
+    <div class="pillar" id="pillar"></div>
+    <div class="steps"><div></div><div></div><div></div></div>
+    <div class="pole"></div>
+    <div class="ribbon l" id="ribL"></div><div class="ribbon r" id="ribR"></div>
+    <div class="banner" id="wbanner"><span class="dragon">龍</span></div>
+  </div>
   <div class="holder" id="wholder">世界王旗</div>
   <div class="slogan" id="wslogan"></div>
   <div class="shieldbar"><div id="wshield" style="width:100%"></div></div>
@@ -174,6 +216,17 @@ function badges(){ try{return JSON.parse(localStorage.getItem('kf_badges')||'[]'
 function awardBadge(b){ const list=badges(); if(!list.includes(b)){ list.push(b); try{localStorage.setItem('kf_badges',JSON.stringify(list));}catch(e){} renderBadges(); } }
 function renderBadges(){ const names={join:'🎖️ 參戰者（點滿100下）',cap:'🏴 奪旗者（見證奪旗）',king:'👑 王者見證（在場結算）'}; const list=badges();
   $('badges').innerHTML=list.length?list.map(b=>'<span class="badge">'+(names[b]||b)+'</span>').join(''):'<span class="me">'+I18N[LANG].noBadge+'</span>'; }
+
+let prevWorldHolder, prevHolders={};
+function sparkles(){ if(document.body.classList.contains('reduce'))return; const z=$('worldzone'); for(let i=0;i<14;i++){ const sp=document.createElement('div'); sp.className='sparkle'; sp.textContent='✦'; sp.style.left=(25+Math.random()*50)+'%'; sp.style.top=(35+Math.random()*30)+'%'; sp.style.fontSize=(10+Math.random()*14)+'px'; z.appendChild(sp); setTimeout(()=>sp.remove(),1650);} }
+const WONDERS=[
+{name:'萬里長城',bg:'#3d2f16',svg:'<svg viewBox="0 0 120 70"><path d="M2 58 L26 40 L48 50 L74 30 L96 42 L118 26 L118 70 L2 70 Z" fill="#0f0c08"/><path d="M14 50 h16 M12 50 v-8 h4 v4 h4 v-4 h4 v8 M52 40 h16 M50 40 v-8 h4 v4 h4 v-4 h4 v8 M88 34 h16 M86 34 v-8 h4 v4 h4 v-4 h4 v8" stroke="#d9b45c" stroke-width="3" fill="none"/></svg>'},
+{name:'亞歷山大燈塔',bg:'#14303d',svg:'<svg viewBox="0 0 120 70"><path d="M52 66 L56 26 h8 L68 66 Z" fill="#d9b45c"/><rect x="54" y="18" width="12" height="9" fill="#ffe9a8"/><path d="M60 22 L96 8 M60 22 L24 8" stroke="#ffe9a8" stroke-width="2" opacity=".65"/><path d="M6 66 q8-6 16 0 t16 0 t16 0 t16 0 t16 0 t16 0" stroke="#3e8ef7" stroke-width="3" fill="none"/></svg>'},
+{name:'吳哥窟',bg:'#1d3320',svg:'<svg viewBox="0 0 120 70"><g fill="#0f0c08" stroke="#7fae6e" stroke-width="1.6"><path d="M52 66 V30 q8-14 8-22 q0 8 8 22 V66 Z"/><path d="M22 66 V40 q6-10 6-16 q0 6 6 16 V66 Z"/><path d="M86 66 V40 q6-10 6-16 q0 6 6 16 V66 Z"/></g><rect x="8" y="64" width="104" height="4" fill="#7fae6e"/></svg>'},
+{name:'羅德斯巨像',bg:'#14303d',svg:'<svg viewBox="0 0 120 70"><circle cx="60" cy="14" r="8" fill="#f5b83d"/><g stroke="#d98e4a" stroke-width="4" fill="none"><path d="M60 22 V44 M60 28 L42 16 M60 28 L78 16 M60 44 L46 64 M60 44 L74 64"/></g><path d="M6 66 q8-6 16 0 t16 0 t16 0 t16 0 t16 0 t16 0" stroke="#3e8ef7" stroke-width="3" fill="none"/></svg>'},
+{name:'帕德嫩神廟',bg:'#2e2a33',svg:'<svg viewBox="0 0 120 70"><path d="M14 24 L60 8 L106 24 Z" fill="#e8e3d8"/><g fill="#e8e3d8"><rect x="20" y="28" width="6" height="30"/><rect x="36" y="28" width="6" height="30"/><rect x="52" y="28" width="6" height="30"/><rect x="68" y="28" width="6" height="30"/><rect x="84" y="28" width="6" height="30"/><rect x="96" y="28" width="6" height="30"/></g><rect x="14" y="60" width="92" height="5" fill="#e8e3d8"/></svg>'},
+{name:'吉薩金字塔',bg:'#3d2c10',svg:'<svg viewBox="0 0 120 70"><circle cx="98" cy="14" r="8" fill="#f5b83d"/><path d="M8 66 L52 18 L96 66 Z" fill="#c8a24a"/><path d="M52 18 L96 66 L52 66 Z" fill="#a37f2e"/><path d="M66 66 L92 40 L118 66 Z" fill="#b8933f"/><rect x="0" y="64" width="120" height="6" fill="#8a6a1f"/></svg>'}
+];
 function fmt(sec){return Math.floor(sec/60)+'分'+String(sec%60).padStart(2,'0')+'秒';}
 function render(){
   myFaction=S.you.faction;
@@ -182,7 +235,10 @@ function render(){
   if(S.you.clicks>=100) awardBadgeSilent('join');
   const w=S.world;
   $('wholder').innerHTML='世界王旗 — 王者：<span style="color:'+fcolor(w.holder)+'">'+(w.holder?fname(w.holder):'無主')+'</span>';
-  $('wflag').className='flag'+(w.holder&&S.history[0]&&S.history[0].kind==='world'&&S.history[0].winner===w.holder?' goldflag':'');
+  $('wbanner').className='banner'+(w.holder?'':' noholder');
+  const rc=w.holder?fcolor(w.holder):'#6b6257'; $('ribL').style.background=rc; $('ribR').style.background=rc;
+  if(prevWorldHolder!==undefined&&prevWorldHolder!==w.holder){ $('pillar').classList.remove('on'); void $('pillar').offsetWidth; $('pillar').classList.add('on'); sparkles(); }
+  prevWorldHolder=w.holder;
   $('wslogan').innerHTML=w.slogan?('「'+escapeHtml(w.slogan)+'」'):'';
   $('wshield').style.width=w.shield+'%';
   $('wstand').textContent=w.hold.length?('持旗：'+w.hold.map(h=>fname(h.faction)+' '+fmt(h.sec)).join(' ｜ ')):'尚無人持旗，快點第一下！';
@@ -199,7 +255,8 @@ function render(){
   const now=Date.now();
   if(w.holder===myFaction&&w.shield<=20){ $('dangerbar').style.display='block'; $('dangerbar').textContent='🚨 王旗危險！護盾只剩 '+w.shield+'，快回防！'; lastDangerAt=now; }
   else $('dangerbar').style.display='none';
-  $('cities').innerHTML=S.cities.map((c,i)=>'<div class="city"><span class="cf">🚩</span><br><b>'+c.name+'</b><br><span style="color:'+fcolor(c.holder)+'">'+(c.holder?fname(c.holder):'無主')+'</span><div class="shieldbar"><div style="width:'+c.shield+'%"></div></div><button data-city="'+i+'">'+(c.holder===myFaction?'守城':'攻城')+'</button></div>').join('');
+  $('cities').innerHTML=S.cities.map((c,i)=>{const wd=WONDERS[i];const glow=prevHolders[i]!==undefined&&prevHolders[i]!==c.holder;prevHolders[i]=c.holder;
+    return '<div class="city'+(glow?' glow':'')+'" style="background:linear-gradient(170deg,'+wd.bg+','+'#221b14 78%)"><div class="wonder">'+wd.svg+'</div><div class="wname">'+wd.name+'</div><b>'+c.name+'</b> <span class="cityflag">🚩</span><br><span style="color:'+fcolor(c.holder)+'">'+(c.holder?fname(c.holder):'無主')+'</span><div class="shieldbar"><div style="width:'+c.shield+'%"></div></div><button data-city="'+i+'">'+(c.holder===myFaction?'守城':'攻城')+'</button></div>';}).join('');
   document.querySelectorAll('[data-city]').forEach(b=>b.onclick=()=>{tapFx($('worldzone'));send({type:'click',target:'city:'+b.dataset.city});});
   $('holdBoard').innerHTML=(w.hold.length?w.hold:[]).map(h=>'<li><span style="color:'+fcolor(h.faction)+'">●</span> '+fname(h.faction)+' — '+fmt(h.sec)+'</li>').join('')||'<li>尚無</li>';
   $('heroes').innerHTML=S.heroes.map(h=>'<li>'+(h.title?h.title+' ':'')+'<b>'+escapeHtml(h.name)+'</b>（<span style="color:'+fcolor(h.faction)+'">'+fname(h.faction)+'</span>）'+h.clicks+' 點</li>').join('')||'<li>尚無</li>';
@@ -216,7 +273,7 @@ let fxCount=0;
 function tapFx(zone){ if(document.body.classList.contains('reduce'))return; if(fxCount>8)return; fxCount++;
   const f=document.createElement('div'); f.className='floater'; f.textContent='+1';
   f.style.left=(30+Math.random()*40)+'%'; f.style.top='30%'; zone.appendChild(f);
-  const fl=$('wflag'); fl.classList.remove('shake'); void fl.offsetWidth; fl.classList.add('shake');
+  const fl=$('wbanner'); fl.style.transform='translateX(-50%) scale(1.05)'; setTimeout(()=>fl.style.transform='',120);
   setTimeout(()=>{f.remove();fxCount--;},820); }
 $('tapWorld').onclick=()=>{tapFx($('worldzone'));send({type:'click',target:'world'});};
 $('sloganBtn').onclick=()=>send({type:'slogan',idx:+$('sloganSel').value});
