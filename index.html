@@ -344,7 +344,8 @@ function renderShop(){
     $('shopNote').textContent='付費已開放：直購限時效果、不賣代幣；所有加成共用 ×1.75 封頂、不疊加。付款由 Paddle 安全處理，效果在付款完成後幾秒內生效。';
     if(!z.dataset.built){ z.dataset.built='1';
       z.innerHTML='<button class="share" style="margin:6px 4px" id="buyRush1">⚡ 王旗衝刺 US$2.99<br><span style="font-size:12px">點擊 ×1.4・15 分鐘</span></button>'+
-                  '<button class="share" style="margin:6px 4px" id="buyRush2">👑 王者衝刺 US$4.99<br><span style="font-size:12px">點擊 ×1.75・10 分鐘＋自動守旗 30 分鐘</span></button>';
+                  '<button class="share" style="margin:6px 4px" id="buyRush2">👑 王者衝刺 US$4.99<br><span style="font-size:12px">點擊 ×1.75・10 分鐘＋自動守旗 30 分鐘</span></button>'+
+                  '<div style="font-size:12px;color:var(--muted);margin-top:6px">未滿 18 歲請勿自行購買，購買前請先取得法定代理人（家長）同意。Minors: please get a parent/legal guardian\u2019s consent before purchasing.</div>';
       $('buyRush1').onclick=()=>openCheckout('rush1');
       $('buyRush2').onclick=()=>openCheckout('rush2');
     }
